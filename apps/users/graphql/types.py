@@ -23,4 +23,12 @@ class UserType:
 
 
 @strawberry_django.type(User)
-class UserMeType(UserType): ...
+class UserMeType(UserType):
+    """The signed-in user, plus which frontends their role may use.
+
+    These flags only drive what each frontend shows; access is enforced by
+    the permission classes on every query and mutation.
+    """
+
+    can_access_cms: bool
+    can_access_portal: bool

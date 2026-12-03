@@ -4,6 +4,7 @@ from django.core.files import File
 from django.core.validators import FileExtensionValidator
 from rest_framework import serializers
 
+from utils.region_scope import RegionScopedSerializerMixin
 from utils.validators import validate_image_size, validate_report_file_size
 
 from .models import Link, Report, ReportContentType, ReportVisibility, ThematicArea
@@ -28,7 +29,7 @@ class ThematicAreaSerializer(serializers.ModelSerializer):
         fields = ["name"]
 
 
-class ReportSerializer(serializers.ModelSerializer):
+class ReportSerializer(RegionScopedSerializerMixin, serializers.ModelSerializer):
     class Meta:
         model = Report
         fields = [

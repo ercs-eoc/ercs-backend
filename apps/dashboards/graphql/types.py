@@ -1,8 +1,11 @@
 import strawberry
 import strawberry_django
 from asgiref.sync import sync_to_async
+from django.db import models
+from strawberry.types import Info
 
 from apps.dashboards.models import CapacityAndResource, DashboardPage, ExternalDashboard
+from main.graphql.permissions import apply_region_scope
 
 
 @strawberry_django.type(ExternalDashboard)
@@ -25,6 +28,15 @@ class ExternalDashboardType:
     def page_display(self) -> str:
         return self.get_page_display()  # type: ignore[reportAttributeAccessIssue]
 
+    @classmethod
+    def get_queryset(
+        cls,
+        queryset: models.QuerySet[ExternalDashboard],
+        info: Info,
+    ) -> models.QuerySet[ExternalDashboard]:
+        """Scope dashboards to the requesting regional user's region."""
+        return apply_region_scope(queryset, info)
+
 
 @strawberry_django.type(CapacityAndResource)
 class CapacityAndResourceType:
@@ -44,3 +56,12 @@ class CapacityAndResourceType:
 
     created_at: strawberry.auto
     updated_at: strawberry.auto
+
+    @classmethod
+    def get_queryset(
+        cls,
+        queryset: models.QuerySet[CapacityAndResource],
+        info: Info,
+    ) -> models.QuerySet[CapacityAndResource]:
+        """Scope capacity & resources to the requesting regional user's region."""
+        return apply_region_scope(queryset, info)

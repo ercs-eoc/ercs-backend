@@ -1887,7 +1887,7 @@ input UserCreateInput {
   email: String!
   fullName: String!
   password: String!
-  role: UserRole! = VIEWER
+  role: UserRole!
   region: ID
   isActive: Boolean! = true
 }
@@ -1895,11 +1895,9 @@ input UserCreateInput {
 """
 Custom user model with email as the login identifier.
 
-Roles drive access control throughout the app:
-- HQ_ADMIN: full access across all regions (aggregate and regional dashboards, user management)
-  Must not be scoped to a region.
-- REGIONAL_ADMIN: access scoped to their assigned region
-- STAFF, PARTNER, VIEWER: read-access tiers
+Roles drive access control throughout the app (see UserRole). Regional
+roles (REGIONAL_ADMIN, REGIONAL_USER) are scoped to the region set on
+`region`; national roles must not have one.
 """
 input UserFilter {
   id: ID
@@ -1916,11 +1914,9 @@ input UserFilter {
 """
 Custom user model with email as the login identifier.
 
-Roles drive access control throughout the app:
-- HQ_ADMIN: full access across all regions (aggregate and regional dashboards, user management)
-  Must not be scoped to a region.
-- REGIONAL_ADMIN: access scoped to their assigned region
-- STAFF, PARTNER, VIEWER: read-access tiers
+Roles drive access control throughout the app (see UserRole). Regional
+roles (REGIONAL_ADMIN, REGIONAL_USER) are scoped to the region set on
+`region`; national roles must not have one.
 """
 type UserMeType {
   id: ID!
@@ -1928,13 +1924,21 @@ type UserMeType {
   fullName: String!
   role: UserRole!
 
-  """Only meaningful for REGIONAL_ADMIN role; must be a REGION-level area."""
+  """
+  Region scoping for REGIONAL_ADMIN and REGIONAL_USER; must be a REGION-level area.
+  """
   regionId: ID
   isActive: Boolean!
   mfaEnabled: Boolean!
   createdAt: DateTime!
   lastLogin: DateTime
   roleDisplay: String!
+
+  """True when this role may use the EOC CMS frontend."""
+  canAccessCms: Boolean!
+
+  """True when this role may use the EOC Portal frontend."""
+  canAccessPortal: Boolean!
 }
 
 input UserOrder @oneOf {
@@ -1944,21 +1948,19 @@ input UserOrder @oneOf {
 }
 
 enum UserRole {
-  HQ_ADMIN
+  SUPER_ADMIN
+  HQ_USER
+  PMER_USER
   REGIONAL_ADMIN
-  STAFF
-  PARTNER
-  VIEWER
+  REGIONAL_USER
 }
 
 """
 Custom user model with email as the login identifier.
 
-Roles drive access control throughout the app:
-- HQ_ADMIN: full access across all regions (aggregate and regional dashboards, user management)
-  Must not be scoped to a region.
-- REGIONAL_ADMIN: access scoped to their assigned region
-- STAFF, PARTNER, VIEWER: read-access tiers
+Roles drive access control throughout the app (see UserRole). Regional
+roles (REGIONAL_ADMIN, REGIONAL_USER) are scoped to the region set on
+`region`; national roles must not have one.
 """
 type UserType {
   id: ID!
@@ -1966,7 +1968,9 @@ type UserType {
   fullName: String!
   role: UserRole!
 
-  """Only meaningful for REGIONAL_ADMIN role; must be a REGION-level area."""
+  """
+  Region scoping for REGIONAL_ADMIN and REGIONAL_USER; must be a REGION-level area.
+  """
   regionId: ID
   isActive: Boolean!
   mfaEnabled: Boolean!

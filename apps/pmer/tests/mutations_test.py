@@ -76,8 +76,9 @@ class TestPmerReportMutations(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.user = UserFactory.create()
-        cls.other_user = UserFactory.create()
+        cls.user = UserFactory.create(role=User.Role.PMER_USER)
+        cls.other_user = UserFactory.create(role=User.Role.PMER_USER)
+        cls.admin = UserFactory.create(role=User.Role.SUPER_ADMIN)
         cls.region = RegionFactory.create(name="Amhara")
         cls.dpr = PmerCategoryFactory.create(name="DPR")
         cls.drr = PmerCategoryFactory.create(name="DRR")
@@ -309,7 +310,7 @@ class TestPmerReportMutations(TestCase):
         assert report.title == "Untouched"
 
     def test_delete_pmer_report(self):
-        self.force_login(self.user)
+        self.force_login(self.admin)
         report = PmerReportFactory.create(created_by=self.user)
         content = self.query_check(
             self.Mutation.DELETE_PMER_REPORT,
@@ -330,7 +331,7 @@ class TestPmerReportMutations(TestCase):
         assert PmerReport.objects.filter(pk=report.pk).exists()
 
     def test_deleting_missing_pmer_report_is_reported_on_the_payload(self):
-        self.force_login(self.user)
+        self.force_login(self.admin)
         report = PmerReportFactory.create(created_by=self.user)
         report_id = str(report.pk)
         report.delete()
@@ -341,6 +342,60 @@ class TestPmerReportMutations(TestCase):
         resp = content["data"]["deletePmerReport"]
         assert resp["ok"] is False, resp
         assert resp["errors"][0]["messages"] == "This PMER Report no longer exists. It may already have been deleted."
+
+    def test_pmer_user_cannot_delete_pmer_report(self):
+        # Matrix: PMER User has Read/Create/Update only.
+        self.force_login(self.user)
+        report = PmerReportFactory.create(created_by=self.user)
+        content = self.query_check(self.Mutation.DELETE_PMER_REPORT, variables={"id": str(report.pk)})
+        self.assert_permission_denied(content, "deletePmerReport")
+        assert PmerReport.objects.filter(pk=report.pk).exists()
+
+    def test_admin_roles_can_create_pmer_report(self):
+        for role, region in ((User.Role.SUPER_ADMIN, None), (User.Role.REGIONAL_ADMIN, self.region)):
+            with self.subTest(role=role):
+                self.force_login(UserFactory.create(role=role, region=region))
+                content = self.create_pmer_report(title=f"By {role.label}", category=self.dpr)
+                resp = content["data"]["createPmerReport"]
+                assert resp["ok"] is True, resp
+
+    def test_view_only_roles_cannot_create_pmer_report(self):
+        for role in (User.Role.HQ_USER, User.Role.REGIONAL_USER):
+            with self.subTest(role=role):
+                self.force_login(UserFactory.create(role=role))
+                content = self.create_pmer_report(title="Nope", category=self.dpr)
+                self.assert_permission_denied(content, "createPmerReport")
+
+
+class TestPmerRegionScope(TestCase):
+    M = TestPmerReportMutations.Mutation
+
+    @typing.override
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.own_region, cls.other_region = RegionFactory.create_batch(2)
+
+    @typing.override
+    def setUp(self):
+        super().setUp()
+        self.force_login(UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=self.own_region))
+
+    def test_cannot_update_or_delete_other_region_report(self):
+        report = PmerReportFactory.create(title="Untouched", region=self.other_region)
+        content = self.query_check(self.M.UPDATE_PMER_REPORT, variables={"id": str(report.pk), "data": {"title": "X"}})
+        assert content["data"]["updatePmerReport"]["ok"] is False
+        content = self.query_check(self.M.DELETE_PMER_REPORT, variables={"id": str(report.pk)})
+        assert content["data"]["deletePmerReport"]["ok"] is False
+        report.refresh_from_db()
+        assert report.title == "Untouched"
+
+    def test_pmer_user_is_national(self):
+        # PMER User has national scope: not restricted by region.
+        self.force_login(UserFactory.create(role=User.Role.PMER_USER))
+        report = PmerReportFactory.create(region=self.other_region)
+        content = self.query_check(self.M.UPDATE_PMER_REPORT, variables={"id": str(report.pk), "data": {"title": "Ok"}})
+        assert content["data"]["updatePmerReport"]["ok"] is True
 
 
 class TestPmerLookupMutations(TestCase):
@@ -356,8 +411,9 @@ class TestPmerLookupMutations(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.viewer = UserFactory.create()
-        cls.staff = UserFactory.create(role=User.Role.STAFF)
+        cls.viewer = UserFactory.create(role=User.Role.HQ_USER)
+        cls.staff = UserFactory.create(role=User.Role.SUPER_ADMIN)
+        cls.pmer_user = UserFactory.create(role=User.Role.PMER_USER)
 
     @staticmethod
     def create_mutation(name: str, input_type: str) -> str:
@@ -442,3 +498,19 @@ class TestPmerLookupMutations(TestCase):
             assert resp["ok"] is False, resp
             assert "still linked to 1 PMER Report" in resp["errors"][0]["messages"]
             assert type(obj).objects.filter(pk=obj.pk).exists()
+
+    def test_pmer_user_can_create_and_update_but_not_delete(self):
+        self.force_login(self.pmer_user)
+        for name, input_type, model, _ in self.LOOKUPS:
+            content = self.query_check(self.create_mutation(name, input_type), variables={"data": {"name": "ByPmer"}})
+            resp = content["data"][f"create{name}"]
+            assert resp["ok"] is True, resp
+            obj_id = resp["result"]["id"]
+            content = self.query_check(
+                self.update_mutation(name, input_type),
+                variables={"id": obj_id, "data": {"name": "ByPmer2"}},
+            )
+            assert content["data"][f"update{name}"]["ok"] is True
+            content = self.query_check(self.delete_mutation(name), variables={"id": obj_id})
+            self.assert_permission_denied(content, f"delete{name}")
+            assert model.objects.filter(pk=obj_id).exists()

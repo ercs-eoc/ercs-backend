@@ -3,7 +3,7 @@ import strawberry_django
 from django.contrib.staticfiles.storage import staticfiles_storage
 from strawberry_django.pagination import OffsetPaginated
 
-from main.graphql.permissions import IsAuthenticated
+from main.graphql.permissions import IsAdmin
 
 from .filters import TeamFilter, TeamMemberFilter
 from .orders import TeamMemberOrder, TeamOrder
@@ -15,24 +15,24 @@ class Query:
     teams: OffsetPaginated[TeamType] = strawberry_django.offset_paginated(
         filters=TeamFilter,
         ordering=TeamOrder,
-        permission_classes=[IsAuthenticated],
+        permission_classes=[IsAdmin],
     )
 
     team: TeamType = strawberry_django.field(
-        permission_classes=[IsAuthenticated],
+        permission_classes=[IsAdmin],
     )
 
     team_members: OffsetPaginated[TeamMemberType] = strawberry_django.offset_paginated(
         filters=TeamMemberFilter,
         ordering=TeamMemberOrder,
-        permission_classes=[IsAuthenticated],
+        permission_classes=[IsAdmin],
     )
 
     team_member: TeamMemberType = strawberry_django.field(
-        permission_classes=[IsAuthenticated],
+        permission_classes=[IsAdmin],
     )
 
-    @strawberry.field(permission_classes=[IsAuthenticated])
+    @strawberry.field(permission_classes=[IsAdmin])
     def create_team_member_template(self, info: strawberry.Info) -> str:
         request = info.context.request
 

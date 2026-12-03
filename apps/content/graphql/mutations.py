@@ -4,12 +4,7 @@ import strawberry_django
 from apps.content.models import NewsPost, NewsPostReport
 from apps.content.serializers import NewsPostReportSerializer, NewsPostSerializer
 from main.graphql.context import Info
-from main.graphql.permissions import (
-    IsAuthenticatedDelete,
-    IsAuthenticatedMutation,
-    IsStaffOrAboveDelete,
-    IsStaffOrAboveMutation,
-)
+from main.graphql.permissions import IsAdminDelete, IsAdminMutation
 from utils.graphql.mutations import ModelMutation, handle_delete_mutation
 from utils.graphql.types import DeleteMutationResponseType, MutationResponseType
 
@@ -19,7 +14,7 @@ from .types import NewsPostReportType, NewsPostType
 
 @strawberry.type
 class Mutation:
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveMutation])
+    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
     async def create_news_post(
         self,
         info: Info,
@@ -27,7 +22,7 @@ class Mutation:
     ) -> MutationResponseType[NewsPostType]:
         return await ModelMutation(NewsPostSerializer).handle_create_mutation(data, info)
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveMutation])
+    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
     async def update_news_post(
         self,
         info: Info,
@@ -37,7 +32,7 @@ class Mutation:
         instance = await NewsPost.objects.aget(id=id)
         return await ModelMutation(NewsPostSerializer).handle_update_mutation(data, info, instance)
 
-    @strawberry_django.mutation(permission_classes=[IsAuthenticatedMutation])
+    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
     async def create_news_post_report(
         self,
         info: Info,
@@ -45,19 +40,25 @@ class Mutation:
     ) -> MutationResponseType[NewsPostReportType]:
         return await ModelMutation(NewsPostReportSerializer).handle_create_mutation(data, info)
 
-    @strawberry_django.mutation(permission_classes=[IsAuthenticatedDelete], handle_django_errors=False)
+    @strawberry_django.mutation(permission_classes=[IsAdminDelete], handle_django_errors=False)
     async def delete_news_post_report(
         self,
         info: Info,
         newspost: strawberry.ID,
         report: strawberry.ID,
     ) -> DeleteMutationResponseType:
-        return await handle_delete_mutation(NewsPostReport, newspost_id=newspost, report_id=report)
+        return await handle_delete_mutation(
+            NewsPostReport,
+            scope_user=info.context.request.user,
+            region_path="newspost.region",
+            newspost_id=newspost,
+            report_id=report,
+        )
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveDelete], handle_django_errors=False)
+    @strawberry_django.mutation(permission_classes=[IsAdminDelete], handle_django_errors=False)
     async def delete_news_post(
         self,
         info: Info,
         id: strawberry.ID,
     ) -> DeleteMutationResponseType:
-        return await handle_delete_mutation(NewsPost, id=id)
+        return await handle_delete_mutation(NewsPost, scope_user=info.context.request.user, id=id)

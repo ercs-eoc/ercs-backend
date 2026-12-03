@@ -5,6 +5,7 @@ import strawberry
 import strawberry_django
 
 from apps.kobo.models import VALIDATION_STATUS_APPROVED, KoboForm, KoboHazard, KoboSubmission
+from main.graphql.permissions import apply_region_scope
 
 
 def _raw_int(raw: dict[str, Any], key: str) -> int | None:
@@ -73,6 +74,11 @@ class KoboSubmissionType:
     def form_display(self) -> str:
         return self.get_form_display()  # type: ignore[attr-defined]
 
+    @classmethod
+    def get_queryset(cls, queryset: Any, info: Any, **kwargs: Any) -> Any:
+        """Scope Kobo submissions to the requesting regional user's region."""
+        return apply_region_scope(queryset, info)
+
 
 @strawberry_django.type(
     KoboHazard,
@@ -106,9 +112,12 @@ class KoboEmergencyType:
 
     @classmethod
     def get_queryset(cls, queryset: Any, info: Any, **kwargs: Any) -> Any:
-        return queryset.filter(
-            form=KoboForm.EMERGENCY_ALERT,
-            validation_status=VALIDATION_STATUS_APPROVED,
+        return apply_region_scope(
+            queryset.filter(
+                form=KoboForm.EMERGENCY_ALERT,
+                validation_status=VALIDATION_STATUS_APPROVED,
+            ),
+            info,
         )
 
     # `only=["raw"]` tells the optimizer to load the raw column, otherwise it is

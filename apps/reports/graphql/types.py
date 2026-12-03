@@ -2,6 +2,7 @@ import strawberry
 import strawberry_django
 from asgiref.sync import sync_to_async
 from django.db import models
+from django.db.models import Q
 from strawberry.types import Info
 
 from apps.reports.models import (
@@ -15,6 +16,8 @@ from apps.reports.models import (
 )
 from apps.reports.models import LinkType as LinkTypeEnum
 from apps.reports.models import ReportType as ReportTypeEnum
+from apps.users.models import UserRole
+from main.graphql.permissions import visibility_condition
 from utils.graphql.types import DjangoFileType
 
 # Register collision-prone enums under distinct GraphQL names before the
@@ -84,10 +87,13 @@ class ReportType:
 
     @classmethod
     def get_queryset(cls, queryset: models.QuerySet[Report], info: Info) -> models.QuerySet[Report]:
-        user = info.context.request.user
-        if user and user.is_authenticated:
-            return queryset
-        return queryset.filter(visibility=ReportVisibility.PUBLIC)
+        """PUBLIC reports for everyone; PRIVATE ones for portal roles (regional roles: own region)."""
+        condition = visibility_condition(
+            info.context.request.user,
+            Q(visibility=ReportVisibility.PUBLIC),
+            UserRole.portal_roles(),
+        )
+        return queryset.filter(condition)
 
 
 @strawberry_django.type(DocumentExtraction)
@@ -98,3 +104,18 @@ class ReportSummaryType:
     page_number: strawberry.auto
     chunk_type: DocumentExtraction.ExtractionType
     status: DocumentExtractionStatus
+
+    @classmethod
+    def get_queryset(
+        cls,
+        queryset: models.QuerySet[DocumentExtraction],
+        info: Info,
+    ) -> models.QuerySet[DocumentExtraction]:
+        """Summaries follow their report's visibility."""
+        condition = visibility_condition(
+            info.context.request.user,
+            Q(report__visibility=ReportVisibility.PUBLIC),
+            UserRole.portal_roles(),
+            prefix="report__",
+        )
+        return queryset.filter(condition)

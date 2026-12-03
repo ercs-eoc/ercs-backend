@@ -28,7 +28,7 @@ from .types import (
 
 @strawberry.type
 class Query:
-    @strawberry.field
+    @strawberry.field()
     async def kobo_stats(
         self,
         start_date: datetime.date | None = None,
@@ -53,18 +53,18 @@ class Query:
     kobo_hazards: list[KoboHazardType] = strawberry_django.field()
 
     # Full detail for one alert (by submission id) + its linked RNA / field reports.
-    @strawberry.field
+    @strawberry.field()
     @sync_to_async
     def kobo_emergency(self, id: strawberry.ID) -> KoboEmergencyDetail | None:
         return build_emergency_detail(str(id))
 
     # Drill-down detail for a single Rapid Needs Assessment / Field Report.
-    @strawberry.field
+    @strawberry.field()
     @sync_to_async
     def kobo_rapid_needs(self, id: strawberry.ID) -> KoboRapidNeedsDetail | None:
         return build_rapid_needs_detail(str(id))
 
-    @strawberry.field
+    @strawberry.field()
     @sync_to_async
     def kobo_field_report(self, id: strawberry.ID) -> KoboFieldReportDetail | None:
         return build_field_report_detail(str(id))

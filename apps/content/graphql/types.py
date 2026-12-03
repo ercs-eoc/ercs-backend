@@ -1,8 +1,11 @@
 import strawberry
 import strawberry_django
+from django.db import models
+from strawberry.types import Info
 
 from apps.content.models import NewsPost, NewsPostReport
 from apps.reports.graphql.types import ReportType
+from main.graphql.permissions import apply_region_scope
 from utils.graphql.types import DjangoFileType
 
 
@@ -20,6 +23,11 @@ class NewsPostType:
     created_at: strawberry.auto
     updated_at: strawberry.auto
     reports: list[ReportType]
+
+    @classmethod
+    def get_queryset(cls, queryset: models.QuerySet[NewsPost], info: Info) -> models.QuerySet[NewsPost]:
+        """Scope news posts to the requesting regional user's region."""
+        return apply_region_scope(queryset, info)
 
 
 @strawberry_django.type(NewsPostReport)
