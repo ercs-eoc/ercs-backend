@@ -89,8 +89,8 @@ class TestTeamMutations(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.staff = UserFactory.create(is_staff=True, role=User.Role.STAFF)
-        cls.viewer = UserFactory.create(role=User.Role.VIEWER)
+        cls.staff = UserFactory.create(is_staff=True, role=User.Role.SUPER_ADMIN)
+        cls.viewer = UserFactory.create(role=User.Role.HQ_USER)
 
     def test_create_team(self):
         self.force_login(self.staff)
@@ -368,3 +368,37 @@ class TestTeamMutations(TestCase):
         resp = content["data"]["deleteTeam"]
         assert resp["ok"] is False, resp
         assert resp["errors"][0]["messages"] == "This Team no longer exists. It may already have been deleted."
+
+
+class TestTeamMemberRegionScope(TestCase):
+    M = TestTeamMutations.Mutation
+
+    @typing.override
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.own_region, cls.other_region = RegionFactory.create_batch(2)
+        cls.team = TeamFactory.create()
+
+    @typing.override
+    def setUp(self):
+        super().setUp()
+        self.force_login(UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=self.own_region))
+
+    def _bulk_create(self, region):  # type: ignore[reportMissingParameterType]
+        member = {"team": self.gID(self.team.pk), "name": "M", "position": "Volunteer", "region": self.gID(region.pk)}
+        content = self.query_check(self.M.BULK_CREATE_TEAM_MEMBERS, variables={"data": {"members": [member]}})
+        return content["data"]["bulkCreateTeamMembers"]
+
+    def test_bulk_create_in_own_region(self):
+        assert self._bulk_create(self.own_region)["ok"] is True
+
+    def test_cannot_bulk_create_in_other_region(self):
+        assert self._bulk_create(self.other_region)["ok"] is False
+        assert not TeamMember.objects.filter(region=self.other_region).exists()
+
+    def test_cannot_delete_other_region_member(self):
+        member = TeamMember.objects.create(team=self.team, name="X", position="P", region=self.other_region)
+        content = self.query_check(self.M.DELETE_TEAM_MEMBER, variables={"id": str(member.pk)})
+        assert content["data"]["deleteTeamMember"]["ok"] is False
+        assert TeamMember.objects.filter(pk=member.pk).exists()

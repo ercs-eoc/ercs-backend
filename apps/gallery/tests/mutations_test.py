@@ -58,7 +58,7 @@ class TestGalleryMutations(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.staff = UserFactory.create(role=User.Role.STAFF)
+        cls.staff = UserFactory.create(role=User.Role.REGIONAL_ADMIN)
 
     def _bulk_create_images(self, album: GalleryAlbum, count: int) -> dict[str, typing.Any]:
         images = [{"album": str(album.pk), "image": None, "caption": f"Caption {i}", "order": i} for i in range(count)]

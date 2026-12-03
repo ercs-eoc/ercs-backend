@@ -1,8 +1,10 @@
 import typing
 
+from apps.geo.factories import RegionFactory
 from apps.reports.factories import DocumentExtractionFactory, ReportFactory
 from apps.reports.models import DocumentExtraction, Report
 from apps.users.factories import UserFactory
+from apps.users.models import User
 from main.tests import TestCase
 
 
@@ -56,14 +58,32 @@ class TestReportQueries(TestCase):
             uploaded_by=cls.user,
         )
 
-    def test_anonymous_only_sees_public_reports(self):
+    def test_anonymous_cannot_query_reports(self):
+        # Reports are EOC Portal content: login with a portal role is now required.
         content = self.query_check(
             self.Query.REPORTS,
+            assert_errors=True,
             variables={"pagination": {"limit": 10, "offset": 0}},
         )
-        data = content["data"]["reports"]
-        assert data["totalCount"] == 1
-        assert data["results"][0]["title"] == "Public Report"
+        assert content["data"] is None
+
+    def test_pmer_user_cannot_query_reports(self):
+        self.force_login(UserFactory.create(role=User.Role.PMER_USER))
+        content = self.query_check(
+            self.Query.REPORTS,
+            assert_errors=True,
+            variables={"pagination": {"limit": 10, "offset": 0}},
+        )
+        assert content["data"] is None
+
+    def test_regional_user_only_sees_own_region_reports(self):
+        afar, tigray = RegionFactory.create_batch(2)
+        ReportFactory.create(title="Afar Report", region=afar, uploaded_by=self.user)
+        ReportFactory.create(title="Tigray Report", region=tigray, uploaded_by=self.user)
+        self.force_login(UserFactory.create(role=User.Role.REGIONAL_USER, region=afar))
+        content = self.query_check(self.Query.REPORTS, variables={"pagination": {"limit": 10, "offset": 0}})
+        titles = {r["title"] for r in content["data"]["reports"]["results"]}
+        assert titles == {"Public Report", "Private Report", "Afar Report"}
 
     def test_authenticated_sees_all_reports(self):
         self.force_login(self.user)

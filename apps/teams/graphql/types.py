@@ -1,8 +1,11 @@
 import strawberry
 import strawberry_django
 from asgiref.sync import sync_to_async
+from django.db import models
+from strawberry.types import Info
 
 from apps.teams.models import Team, TeamMember, TeamMemberSex
+from main.graphql.permissions import apply_region_scope
 
 
 @strawberry_django.type(TeamMember)
@@ -36,6 +39,11 @@ class TeamMemberType:
     order: strawberry.auto
     created_at: strawberry.auto
     updated_at: strawberry.auto
+
+    @classmethod
+    def get_queryset(cls, queryset: models.QuerySet[TeamMember], info: Info) -> models.QuerySet[TeamMember]:
+        """Scope team members to the requesting regional user's region."""
+        return apply_region_scope(queryset, info)
 
 
 @strawberry_django.type(Team)

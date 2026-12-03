@@ -15,6 +15,7 @@ from apps.reports.models import (
 )
 from apps.reports.models import LinkType as LinkTypeEnum
 from apps.reports.models import ReportType as ReportTypeEnum
+from main.graphql.permissions import apply_region_scope
 from utils.graphql.types import DjangoFileType
 
 # Register collision-prone enums under distinct GraphQL names before the
@@ -86,7 +87,7 @@ class ReportType:
     def get_queryset(cls, queryset: models.QuerySet[Report], info: Info) -> models.QuerySet[Report]:
         user = info.context.request.user
         if user and user.is_authenticated:
-            return queryset
+            return apply_region_scope(queryset, info)
         return queryset.filter(visibility=ReportVisibility.PUBLIC)
 
 

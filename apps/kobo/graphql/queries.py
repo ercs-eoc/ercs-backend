@@ -12,6 +12,7 @@ from apps.kobo.stats import (
     build_kobo_stats,
     build_rapid_needs_detail,
 )
+from main.graphql.permissions import IsPortalUserQuery
 
 from .filters import KoboEmergencyFilter, KoboSubmissionFilter
 from .orders import KoboSubmissionOrder
@@ -28,7 +29,7 @@ from .types import (
 
 @strawberry.type
 class Query:
-    @strawberry.field
+    @strawberry.field(permission_classes=[IsPortalUserQuery])
     async def kobo_stats(
         self,
         start_date: datetime.date | None = None,
@@ -47,24 +48,27 @@ class Query:
     kobo_emergencies: OffsetPaginated[KoboEmergencyType] = strawberry_django.offset_paginated(
         filters=KoboEmergencyFilter,
         ordering=KoboSubmissionOrder,
+        permission_classes=[IsPortalUserQuery],
     )
 
     # Hazard choices of the Emergency Alert form (active only), mirrored on each sync.
-    kobo_hazards: list[KoboHazardType] = strawberry_django.field()
+    kobo_hazards: list[KoboHazardType] = strawberry_django.field(
+        permission_classes=[IsPortalUserQuery],
+    )
 
     # Full detail for one alert (by submission id) + its linked RNA / field reports.
-    @strawberry.field
+    @strawberry.field(permission_classes=[IsPortalUserQuery])
     @sync_to_async
     def kobo_emergency(self, id: strawberry.ID) -> KoboEmergencyDetail | None:
         return build_emergency_detail(str(id))
 
     # Drill-down detail for a single Rapid Needs Assessment / Field Report.
-    @strawberry.field
+    @strawberry.field(permission_classes=[IsPortalUserQuery])
     @sync_to_async
     def kobo_rapid_needs(self, id: strawberry.ID) -> KoboRapidNeedsDetail | None:
         return build_rapid_needs_detail(str(id))
 
-    @strawberry.field
+    @strawberry.field(permission_classes=[IsPortalUserQuery])
     @sync_to_async
     def kobo_field_report(self, id: strawberry.ID) -> KoboFieldReportDetail | None:
         return build_field_report_detail(str(id))
@@ -72,5 +76,8 @@ class Query:
     kobo_submissions: OffsetPaginated[KoboSubmissionType] = strawberry_django.offset_paginated(
         filters=KoboSubmissionFilter,
         ordering=KoboSubmissionOrder,
+        permission_classes=[IsPortalUserQuery],
     )
-    kobo_submission: KoboSubmissionType = strawberry_django.field()
+    kobo_submission: KoboSubmissionType = strawberry_django.field(
+        permission_classes=[IsPortalUserQuery],
+    )

@@ -7,6 +7,7 @@ from apps.geo.graphql.types import AdminAreaType
 from apps.pmer.models import PmerCategory, PmerDocumentType, PmerReport
 from apps.reports.models import ReportVisibility
 from apps.users.graphql.types import UserType
+from main.graphql.permissions import apply_region_scope
 from utils.graphql.types import DjangoFileType
 
 
@@ -48,7 +49,8 @@ class PmerReportType:
 
     @classmethod
     def get_queryset(cls, queryset: models.QuerySet[PmerReport], info: Info) -> models.QuerySet[PmerReport]:
+        """Visibility filter + regional scope for Regional Admin/User."""
         user = info.context.request.user
         if user and user.is_authenticated:
-            return queryset
+            return apply_region_scope(queryset, info)
         return queryset.filter(visibility=ReportVisibility.PUBLIC)

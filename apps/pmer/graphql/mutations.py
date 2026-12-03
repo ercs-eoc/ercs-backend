@@ -4,12 +4,7 @@ import strawberry_django
 from apps.pmer.models import PmerCategory, PmerDocumentType, PmerReport
 from apps.pmer.serializers import PmerCategorySerializer, PmerDocumentTypeSerializer, PmerReportSerializer
 from main.graphql.context import Info
-from main.graphql.permissions import (
-    IsAuthenticatedDelete,
-    IsAuthenticatedMutation,
-    IsStaffOrAboveDelete,
-    IsStaffOrAboveMutation,
-)
+from main.graphql.permissions import IsAdminDelete, IsPmerSectionMutation
 from utils.graphql.mutations import ModelMutation, handle_delete_mutation
 from utils.graphql.types import DeleteMutationResponseType, MutationResponseType
 
@@ -19,7 +14,7 @@ from .types import PmerCategoryType, PmerDocumentTypeType, PmerReportType
 
 @strawberry.type
 class Mutation:
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveMutation])
+    @strawberry_django.mutation(permission_classes=[IsPmerSectionMutation])
     async def create_pmer_category(
         self,
         info: Info,
@@ -27,7 +22,7 @@ class Mutation:
     ) -> MutationResponseType[PmerCategoryType]:
         return await ModelMutation(PmerCategorySerializer).handle_create_mutation(data, info)
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveMutation])
+    @strawberry_django.mutation(permission_classes=[IsPmerSectionMutation])
     async def update_pmer_category(
         self,
         info: Info,
@@ -37,7 +32,7 @@ class Mutation:
         instance = await PmerCategory.objects.aget(id=id)
         return await ModelMutation(PmerCategorySerializer).handle_update_mutation(data, info, instance)
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveDelete], handle_django_errors=False)
+    @strawberry_django.mutation(permission_classes=[IsAdminDelete], handle_django_errors=False)
     async def delete_pmer_category(
         self,
         info: Info,
@@ -45,7 +40,7 @@ class Mutation:
     ) -> DeleteMutationResponseType:
         return await handle_delete_mutation(PmerCategory, id=id)
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveMutation])
+    @strawberry_django.mutation(permission_classes=[IsPmerSectionMutation])
     async def create_pmer_document_type(
         self,
         info: Info,
@@ -53,7 +48,7 @@ class Mutation:
     ) -> MutationResponseType[PmerDocumentTypeType]:
         return await ModelMutation(PmerDocumentTypeSerializer).handle_create_mutation(data, info)
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveMutation])
+    @strawberry_django.mutation(permission_classes=[IsPmerSectionMutation])
     async def update_pmer_document_type(
         self,
         info: Info,
@@ -63,7 +58,7 @@ class Mutation:
         instance = await PmerDocumentType.objects.aget(id=id)
         return await ModelMutation(PmerDocumentTypeSerializer).handle_update_mutation(data, info, instance)
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveDelete], handle_django_errors=False)
+    @strawberry_django.mutation(permission_classes=[IsAdminDelete], handle_django_errors=False)
     async def delete_pmer_document_type(
         self,
         info: Info,
@@ -71,7 +66,7 @@ class Mutation:
     ) -> DeleteMutationResponseType:
         return await handle_delete_mutation(PmerDocumentType, id=id)
 
-    @strawberry_django.mutation(permission_classes=[IsAuthenticatedMutation])
+    @strawberry_django.mutation(permission_classes=[IsPmerSectionMutation])
     async def create_pmer_report(
         self,
         info: Info,
@@ -79,7 +74,7 @@ class Mutation:
     ) -> MutationResponseType[PmerReportType]:
         return await ModelMutation(PmerReportSerializer).handle_create_mutation(data, info)
 
-    @strawberry_django.mutation(permission_classes=[IsAuthenticatedMutation])
+    @strawberry_django.mutation(permission_classes=[IsPmerSectionMutation])
     async def update_pmer_report(
         self,
         info: Info,
@@ -89,10 +84,10 @@ class Mutation:
         instance = await PmerReport.objects.aget(id=id)
         return await ModelMutation(PmerReportSerializer).handle_update_mutation(data, info, instance)
 
-    @strawberry_django.mutation(permission_classes=[IsAuthenticatedDelete], handle_django_errors=False)
+    @strawberry_django.mutation(permission_classes=[IsAdminDelete], handle_django_errors=False)
     async def delete_pmer_report(
         self,
         info: Info,
         id: strawberry.ID,
     ) -> DeleteMutationResponseType:
-        return await handle_delete_mutation(PmerReport, id=id)
+        return await handle_delete_mutation(PmerReport, scope_user=info.context.request.user, id=id)

@@ -21,6 +21,14 @@ class TestUserQueries(TestCase):
             }
         """
 
+        USERS = """
+            query Users {
+                users(pagination: {limit: 10, offset: 0}) {
+                    totalCount
+                }
+            }
+        """
+
     @typing.override
     @classmethod
     def setUpClass(cls):
@@ -28,7 +36,7 @@ class TestUserQueries(TestCase):
         cls.user = UserFactory.create(
             email="test@ercs.org",
             full_name="Test User",
-            role=User.Role.STAFF,
+            role=User.Role.REGIONAL_ADMIN,
         )
 
     def test_me_unauthenticated(self):
@@ -42,5 +50,17 @@ class TestUserQueries(TestCase):
         me = content["data"]["me"]
         assert me["email"] == "test@ercs.org"
         assert me["fullName"] == "Test User"
-        assert me["role"] == User.Role.STAFF.name
+        assert me["role"] == User.Role.REGIONAL_ADMIN.name
         assert me["isActive"] is True
+
+    def test_super_admin_can_list_users(self):
+        self.force_login(UserFactory.create(role=User.Role.SUPER_ADMIN))
+        content = self.query_check(self.Query.USERS)
+        assert content["data"]["users"]["totalCount"] == User.objects.count()
+
+    def test_non_super_admin_cannot_list_users(self):
+        for role in (User.Role.HQ_USER, User.Role.PMER_USER, User.Role.REGIONAL_ADMIN, User.Role.REGIONAL_USER):
+            with self.subTest(role=role):
+                self.force_login(UserFactory.create(role=role))
+                content = self.query_check(self.Query.USERS, assert_errors=True)
+                assert content["data"] is None

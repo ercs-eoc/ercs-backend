@@ -2,6 +2,8 @@ import typing
 
 from rest_framework import serializers
 
+from apps.geo.models import AdminArea
+
 from .models import User, UserRole
 
 
@@ -14,11 +16,18 @@ class UserSerializer(serializers.ModelSerializer):
 
     @typing.override
     def validate(self, attrs: dict[str, typing.Any]) -> dict[str, typing.Any]:
-        role = attrs.get("role", self.instance.role if self.instance else UserRole.VIEWER)
+        role = attrs.get("role", self.instance.role if self.instance else UserRole.HQ_USER)
         region = attrs.get("region", self.instance.region if self.instance else None)
-        # HQ Admin is an organisation-wide role; it cannot be assigned to region-scoped users
-        if role == UserRole.HQ_ADMIN and region is not None:
-            raise serializers.ValidationError({"role": "HQ Admin role cannot be assigned to a regional user."})
+        if role in UserRole.regional_roles() and region is None:
+            raise serializers.ValidationError(
+                {"region": "The selected role is region-scoped and requires a region."},
+            )
+        if region is not None and region.level != AdminArea.Level.REGION:
+            raise serializers.ValidationError({"region": "The selected area is not a region."})
+        if role in UserRole.national_roles() and region is not None:
+            raise serializers.ValidationError(
+                {"region": "The selected role has national scope and cannot be assigned a region."},
+            )
         return attrs
 
     @typing.override

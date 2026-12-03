@@ -4,7 +4,7 @@ from asgiref.sync import sync_to_async
 from strawberry_django.pagination import OffsetPaginated
 
 from main.graphql.context import Info
-from main.graphql.permissions import IsAuthenticated
+from main.graphql.permissions import IsSuperAdmin
 
 from .filters import UserFilter
 from .orders import UserOrder
@@ -24,7 +24,7 @@ class Query:
     users: OffsetPaginated[UserType] = strawberry_django.offset_paginated(
         filters=UserFilter,
         ordering=UserOrder,
-        permission_classes=[IsAuthenticated],
+        permission_classes=[IsSuperAdmin],
     )
 
-    user: UserType = strawberry_django.field(permission_classes=[IsAuthenticated])
+    user: UserType = strawberry_django.field(permission_classes=[IsSuperAdmin])

@@ -4,6 +4,7 @@ from apps.geo.factories import RegionFactory
 from apps.pmer.factories import PmerCategoryFactory, PmerDocumentTypeFactory, PmerReportFactory
 from apps.pmer.models import PmerReport
 from apps.users.factories import UserFactory
+from apps.users.models import User
 from main.tests import TestCase
 
 
@@ -52,7 +53,7 @@ class TestPmerReportQueries(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.user = UserFactory.create()
+        cls.user = UserFactory.create(role=User.Role.PMER_USER)
         cls.afar = RegionFactory.create(name="Afar")
         cls.dpr = PmerCategoryFactory.create(name="DPR")
         cls.health_and_wash = PmerCategoryFactory.create(name="Health & WASH")
@@ -300,6 +301,34 @@ class TestPmerReportQueries(TestCase):
         )
         assert content["data"]["pmerReport"]["region"] is None
 
+    def test_pmer_section_roles_can_query(self):
+        for role in (User.Role.SUPER_ADMIN, User.Role.PMER_USER):
+            with self.subTest(role=role):
+                self.force_login(UserFactory.create(role=role))
+                content = self.query_check(self.Query.PMER_REPORTS, variables={"pagination": {"limit": 10, "offset": 0}})
+                assert content["data"]["pmerReports"]["totalCount"] == PmerReport.objects.count()
+
+    def test_view_only_roles_cannot_query(self):
+        for role in (User.Role.HQ_USER, User.Role.REGIONAL_USER):
+            with self.subTest(role=role):
+                self.force_login(UserFactory.create(role=role))
+                content = self.query_check(
+                    self.Query.PMER_REPORTS,
+                    assert_errors=True,
+                    variables={"pagination": {"limit": 10, "offset": 0}},
+                )
+                assert content["data"] is None
+
+    def test_regional_admin_only_sees_own_region(self):
+        self.force_login(UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=self.afar))
+        content = self.query_check(self.Query.PMER_REPORTS, variables={"pagination": {"limit": 50, "offset": 0}})
+        titles = {r["title"] for r in content["data"]["pmerReports"]["results"]}
+        expected = set(
+            PmerReport.objects.filter(region__isnull=True).values_list("title", flat=True),
+        ) | set(PmerReport.objects.filter(region=self.afar).values_list("title", flat=True))
+        assert titles == expected
+        assert "WASH Monitoring Q1" not in titles
+
 
 class TestPmerLookupQueries(TestCase):
     class Query:
@@ -331,6 +360,11 @@ class TestPmerLookupQueries(TestCase):
         cls.annual_report = PmerDocumentTypeFactory.create(name="Annual Report")
         cls.strategic_plan = PmerDocumentTypeFactory.create(name="Strategic Plan")
 
+    @typing.override
+    def setUp(self):
+        super().setUp()
+        self.force_login(UserFactory.create(role=User.Role.PMER_USER))
+
     def test_pmer_categories(self):
         content = self.query_check(self.Query.PMER_CATEGORIES)
         resp = content["data"]["pmerCategories"]
@@ -349,3 +383,10 @@ class TestPmerLookupQueries(TestCase):
         resp = content["data"]["pmerDocumentTypes"]
         assert resp["totalCount"] == 2
         assert {r["name"] for r in resp["results"]} == {"Annual Plan", "Annual Report"}
+
+    def test_view_only_roles_cannot_query_lookups(self):
+        for role in (User.Role.HQ_USER, User.Role.REGIONAL_USER):
+            with self.subTest(role=role):
+                self.force_login(UserFactory.create(role=role))
+                content = self.query_check(self.Query.PMER_CATEGORIES, assert_errors=True)
+                assert content["data"] is None

@@ -3,11 +3,12 @@ import typing
 from rest_framework import serializers
 
 from apps.geo.models import AdminArea
+from utils.region_scope import RegionScopedSerializerMixin
 
 from .models import CapacityAndResource, DashboardPage, ExternalDashboard
 
 
-class ExternalDashboardSerializer(serializers.ModelSerializer):
+class ExternalDashboardSerializer(RegionScopedSerializerMixin, serializers.ModelSerializer):
     capacity_and_resource = serializers.PrimaryKeyRelatedField(
         queryset=CapacityAndResource.objects.all(),
         required=False,
@@ -86,7 +87,7 @@ class ExternalDashboardSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
 
-class CapacityAndResourceSerializer(serializers.ModelSerializer):
+class CapacityAndResourceSerializer(RegionScopedSerializerMixin, serializers.ModelSerializer):
     region = serializers.PrimaryKeyRelatedField(
         queryset=AdminArea.objects.all(),
         required=False,

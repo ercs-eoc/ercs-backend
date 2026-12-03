@@ -1,6 +1,7 @@
 import typing
 from unittest.mock import patch
 
+from apps.geo.factories import RegionFactory
 from apps.reports.factories import LinkFactory, ReportFactory, ThematicAreaFactory
 from apps.reports.models import DocumentExtractionRun, Link, Report, ThematicArea
 from apps.users.factories import UserFactory
@@ -112,8 +113,9 @@ class TestReportMutations(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.user = UserFactory.create()
-        cls.staff = UserFactory.create(role=User.Role.STAFF)
+        cls.user = UserFactory.create(role=User.Role.SUPER_ADMIN)
+        cls.viewer = UserFactory.create(role=User.Role.HQ_USER)
+        cls.staff = UserFactory.create(role=User.Role.SUPER_ADMIN)
         cls.thematic_area = ThematicAreaFactory.create()
 
     def test_create_iframe_report(self):
@@ -322,7 +324,7 @@ class TestReportMutations(TestCase):
         assert resp["result"]["linkType"] == Link.LinkType.EXTERNAL.name
 
     def test_viewer_cannot_create_link(self):
-        self.force_login(self.user)
+        self.force_login(self.viewer)
         content = self.query_check(
             self.Mutation.CREATE_LINK,
             variables={
@@ -358,7 +360,7 @@ class TestReportMutations(TestCase):
         assert not Link.objects.filter(pk=link.pk).exists()
 
     def test_viewer_cannot_delete_link(self):
-        self.force_login(self.user)
+        self.force_login(self.viewer)
         link = LinkFactory.create()
         content = self.query_check(
             self.Mutation.DELETE_LINK,
@@ -401,3 +403,21 @@ class TestReportMutations(TestCase):
         )
         resp = content["data"]["deleteReport"]
         assert resp["ok"] is False, resp
+
+
+class TestReportRegionScope(TestCase):
+    @typing.override
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.own_region, cls.other_region = RegionFactory.create_batch(2)
+        cls.regional_admin = UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=cls.own_region)
+
+    def test_delete_scoped_to_own_region(self):
+        self.force_login(self.regional_admin)
+        own = ReportFactory.create(region=self.own_region)
+        other = ReportFactory.create(region=self.other_region)
+        delete = TestReportMutations.Mutation.DELETE_REPORT
+        assert self.query_check(delete, variables={"id": str(own.pk)})["data"]["deleteReport"]["ok"] is True
+        assert self.query_check(delete, variables={"id": str(other.pk)})["data"]["deleteReport"]["ok"] is False
+        assert Report.objects.filter(pk=other.pk).exists()

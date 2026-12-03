@@ -1,3 +1,5 @@
+import typing
+
 import strawberry
 import strawberry_django
 from asgiref.sync import sync_to_async
@@ -6,10 +8,11 @@ from django.db import transaction
 from apps.dashboards.models import CapacityAndResource, ExternalDashboard
 from apps.dashboards.serializers import CapacityAndResourceSerializer, ExternalDashboardSerializer
 from main.graphql.context import Info
-from main.graphql.permissions import IsStaffOrAboveDelete, IsStaffOrAboveMutation
+from main.graphql.permissions import IsAdminDelete, IsAdminMutation
 from utils.graphql.drf import MutationCustomErrorType
 from utils.graphql.mutations import ModelMutation, handle_delete_mutation
 from utils.graphql.types import CustomErrorType, DeleteMutationResponseType, MutationResponseType
+from utils.region_scope import region_write_error
 
 from .inputs import (
     CapacityAndResourceCreateInput,
@@ -24,11 +27,15 @@ from .types import CapacityAndResourceType, ExternalDashboardType
 @sync_to_async
 def _bulk_update_external_dashboard_order(
     order_by_id: dict[str, int],
+    user: typing.Any,
 ) -> tuple[CustomErrorType | None, list[ExternalDashboard] | None]:
     with transaction.atomic():
         dashboards = list(ExternalDashboard.objects.filter(id__in=order_by_id))
         if len(dashboards) != len(order_by_id):
             return MutationCustomErrorType.generate_message("One or more dashboards were not found."), None
+        for dashboard in dashboards:
+            if error := region_write_error(user, dashboard):
+                return MutationCustomErrorType.generate_message(error), None
         for dashboard in dashboards:
             dashboard.order = order_by_id[str(dashboard.pk)]
         ExternalDashboard.objects.bulk_update(dashboards, ["order"])
@@ -38,7 +45,7 @@ def _bulk_update_external_dashboard_order(
 
 @strawberry.type
 class Mutation:
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveMutation])
+    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
     async def create_external_dashboard(
         self,
         info: Info,
@@ -46,7 +53,7 @@ class Mutation:
     ) -> MutationResponseType[ExternalDashboardType]:
         return await ModelMutation(ExternalDashboardSerializer).handle_create_mutation(data, info)
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveMutation])
+    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
     async def update_external_dashboard(
         self,
         info: Info,
@@ -56,7 +63,7 @@ class Mutation:
         instance = await ExternalDashboard.objects.aget(id=id)
         return await ModelMutation(ExternalDashboardSerializer).handle_update_mutation(data, info, instance)
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveMutation])
+    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
     async def create_capacity_and_resource(
         self,
         info: Info,
@@ -64,7 +71,7 @@ class Mutation:
     ) -> MutationResponseType[CapacityAndResourceType]:
         return await ModelMutation(CapacityAndResourceSerializer).handle_create_mutation(data, info)
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveMutation])
+    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
     async def update_capacity_and_resource(
         self,
         info: Info,
@@ -74,25 +81,27 @@ class Mutation:
         instance = await CapacityAndResource.objects.aget(id=id)
         return await ModelMutation(CapacityAndResourceSerializer).handle_update_mutation(data, info, instance)
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveMutation])
+    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
     async def bulk_update_external_dashboards(
         self,
         info: Info,
         data: list[ExternalDashboardOrderInput],
     ) -> MutationResponseType[list[ExternalDashboardType]]:
         order_by_id = {str(item.id): item.order for item in data}
-        errors, dashboards = await _bulk_update_external_dashboard_order(order_by_id)
+        errors, dashboards = await _bulk_update_external_dashboard_order(order_by_id, info.context.request.user)
         if errors:
             return MutationResponseType(ok=False, errors=errors)
         return MutationResponseType(result=dashboards)  # type: ignore[reportAttributeAccessIssue]
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveMutation])
+    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
     async def add_dashboard_to_home(
         self,
         info: Info,
         id: strawberry.ID,
     ) -> MutationResponseType[ExternalDashboardType]:
         instance = await ExternalDashboard.objects.aget(id=id)
+        if error := region_write_error(info.context.request.user, instance):
+            return MutationResponseType(ok=False, errors=MutationCustomErrorType.generate_message(error))
         if instance.show_on_home:
             return MutationResponseType(result=instance)  # type: ignore[reportAttributeAccessIssue]
 
@@ -109,29 +118,31 @@ class Mutation:
         await instance.asave(update_fields=["show_on_home"])
         return MutationResponseType(result=instance)  # type: ignore[reportAttributeAccessIssue]
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveMutation])
+    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
     async def remove_dashboard_from_home(
         self,
         info: Info,
         id: strawberry.ID,
     ) -> MutationResponseType[ExternalDashboardType]:
         instance = await ExternalDashboard.objects.aget(id=id)
+        if error := region_write_error(info.context.request.user, instance):
+            return MutationResponseType(ok=False, errors=MutationCustomErrorType.generate_message(error))
         instance.show_on_home = False
         await instance.asave(update_fields=["show_on_home"])
         return MutationResponseType(result=instance)  # type: ignore[reportAttributeAccessIssue]
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveDelete], handle_django_errors=False)
+    @strawberry_django.mutation(permission_classes=[IsAdminDelete], handle_django_errors=False)
     async def delete_external_dashboard(
         self,
         info: Info,
         id: strawberry.ID,
     ) -> DeleteMutationResponseType:
-        return await handle_delete_mutation(ExternalDashboard, id=id)
+        return await handle_delete_mutation(ExternalDashboard, scope_user=info.context.request.user, id=id)
 
-    @strawberry_django.mutation(permission_classes=[IsStaffOrAboveDelete], handle_django_errors=False)
+    @strawberry_django.mutation(permission_classes=[IsAdminDelete], handle_django_errors=False)
     async def delete_capacity_and_resource(
         self,
         info: Info,
         id: strawberry.ID,
     ) -> DeleteMutationResponseType:
-        return await handle_delete_mutation(CapacityAndResource, id=id)
+        return await handle_delete_mutation(CapacityAndResource, scope_user=info.context.request.user, id=id)

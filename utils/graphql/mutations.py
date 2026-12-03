@@ -9,6 +9,7 @@ from django.db.models.deletion import ProtectedError, RestrictedError
 from rest_framework import serializers
 
 from main.graphql.context import Info
+from utils.region_scope import model_region_path, region_write_error
 
 from .common import DataclassInstance, InputDataType, parse_input_data
 from .drf import MutationCustomErrorType, mutation_is_not_valid
@@ -35,6 +36,9 @@ def _in_use_message(model: type[models.Model], error: ProtectedError | Restricte
 
 async def handle_delete_mutation(
     model: type[models.Model],
+    *,
+    scope_user: typing.Any = None,
+    region_path: str | None = None,
     **lookup: typing.Any,
 ) -> DeleteMutationResponseType:
     """Delete a single object, reporting every failure on the mutation payload.
@@ -43,7 +47,12 @@ async def handle_delete_mutation(
     client can only render it as a generic failure. All ORM work happens inside
     `sync_to_async`, and the payload holds only scalars, so no Django object is left
     for the async resolver to touch.
+
+    When *scope_user* is given and is region-scoped (Regional Admin), the object must
+    belong to their region. *region_path* (e.g. ``"newspost.region"``) defaults to the
+    model's own ``region`` field; models without one are not region-checked.
     """
+    region_path = region_path or model_region_path(model)
 
     @sync_to_async
     def _delete() -> DeleteMutationResponseType:
@@ -61,6 +70,8 @@ async def handle_delete_mutation(
         except model.MultipleObjectsReturned:
             logger.error("Ambiguous delete lookup for %s: %s", model._meta.label, lookup)
             return DeleteMutationResponseType(ok=False, errors=MutationCustomErrorType.generate_message())
+        if region_path and (error := region_write_error(scope_user, instance, region_path)):
+            return DeleteMutationResponseType(ok=False, errors=MutationCustomErrorType.generate_message(error))
         try:
             with transaction.atomic():
                 instance.delete()
