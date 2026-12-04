@@ -1933,6 +1933,12 @@ type UserMeType {
   createdAt: DateTime!
   lastLogin: DateTime
   roleDisplay: String!
+
+  """True when this role may use the EOC CMS frontend."""
+  canAccessCms: Boolean!
+
+  """True when this role may use the EOC Portal frontend."""
+  canAccessPortal: Boolean!
 }
 
 input UserOrder @oneOf {

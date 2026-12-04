@@ -1,4 +1,23 @@
+import typing
+
 from django.contrib.auth.base_user import BaseUserManager
+from django.db import models
+
+
+def manageable_users_condition(actor: typing.Any) -> models.Q | None:
+    """Q limiting users to those *actor* may manage; None means no limit.
+
+    Super Admin: everyone. Regional Admin: regional-role users in their own
+    region. Anyone else: nobody.
+    """
+    from .models import UserRole
+
+    role = getattr(actor, "role", None)
+    if role == UserRole.SUPER_ADMIN:
+        return None
+    if role == UserRole.REGIONAL_ADMIN and actor.region_id is not None:
+        return models.Q(role__in=UserRole.regional_roles(), region_id=actor.region_id)
+    return models.Q(pk__in=[])
 
 
 class UserManager(BaseUserManager):
@@ -12,6 +31,11 @@ class UserManager(BaseUserManager):
         user.set_password(password)
         user.save()
         return user
+
+    def manageable_by(self, actor: typing.Any) -> models.QuerySet[typing.Any]:
+        """Users that *actor* may list and manage (see ``User.user_management_error``)."""
+        condition = manageable_users_condition(actor)
+        return self.all() if condition is None else self.filter(condition)
 
     def create_superuser(self, email: str, password: str, **extra_fields):
         from .models import UserRole

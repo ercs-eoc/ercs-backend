@@ -11,18 +11,17 @@ from .types import LinkType, ReportSummaryType, ReportType, ThematicAreaType
 
 @strawberry.type
 class Query:
-    # thematic_areas, reports, links: EOC Portal (not accessible to PMER User)
+    # Open to everyone: ReportType.get_queryset hides PRIVATE reports from anyone
+    # without a portal role. Thematic areas stay open so public reports can be filtered.
     thematic_areas: OffsetPaginated[ThematicAreaType] = strawberry_django.offset_paginated(
         filters=ThematicAreaFilter,
-        permission_classes=[IsPortalUserQuery],
     )
 
     reports: OffsetPaginated[ReportType] = strawberry_django.offset_paginated(
         filters=ReportFilter,
-        permission_classes=[IsPortalUserQuery],
     )
 
-    report: ReportType = strawberry_django.field(permission_classes=[IsPortalUserQuery])
+    report: ReportType = strawberry_django.field()
 
     # public_links intentionally stays open (no login required)
     public_links: OffsetPaginated[LinkType] = strawberry_django.offset_paginated(
@@ -38,9 +37,9 @@ class Query:
 
     link: LinkType = strawberry_django.field(permission_classes=[IsPortalUserQuery])
 
+    # Summaries follow their report's visibility (ReportSummaryType.get_queryset).
     report_summaries: OffsetPaginated[ReportSummaryType] = strawberry_django.offset_paginated(
         filters=ReportSummaryFilter,
-        permission_classes=[IsPortalUserQuery],
     )
 
-    report_summary: ReportSummaryType = strawberry_django.field(permission_classes=[IsPortalUserQuery])
+    report_summary: ReportSummaryType = strawberry_django.field()

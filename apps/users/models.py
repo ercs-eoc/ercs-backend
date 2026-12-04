@@ -7,7 +7,11 @@ from django.db import models
 from django_choices_field import IntegerChoicesField
 from django_stubs_ext.db.models.manager import RelatedManager
 
+from utils.region_scope import REGION_NOT_ASSIGNED_MESSAGE
+
 from .managers import UserManager
+
+OTHER_REGION_USER_MESSAGE = "You can only manage Regional Admin and Regional User accounts in your own region."
 
 
 class UserRole(models.IntegerChoices):
@@ -49,6 +53,21 @@ class UserRole(models.IntegerChoices):
         """Roles with read-only access."""
         return (cls.HQ_USER, cls.REGIONAL_USER)
 
+    @classmethod
+    def cms_roles(cls) -> tuple["UserRole", ...]:
+        """Roles that may sign in to the EOC CMS."""
+        return (cls.SUPER_ADMIN, cls.PMER_USER, cls.REGIONAL_ADMIN)
+
+    @classmethod
+    def portal_roles(cls) -> tuple["UserRole", ...]:
+        """Roles that may sign in to the EOC Portal."""
+        return (cls.SUPER_ADMIN, cls.HQ_USER, cls.REGIONAL_ADMIN, cls.REGIONAL_USER)
+
+    @classmethod
+    def pmer_section_roles(cls) -> tuple["UserRole", ...]:
+        """Roles that may manage the PMER section and see private PMER reports."""
+        return (cls.SUPER_ADMIN, cls.PMER_USER, cls.REGIONAL_ADMIN)
+
 
 class User(AbstractBaseUser, PermissionsMixin):
     """Custom user model with email as the login identifier.
@@ -76,6 +95,8 @@ class User(AbstractBaseUser, PermissionsMixin):
         related_name="regional_admins",
         help_text="Region scoping for REGIONAL_ADMIN and REGIONAL_USER; must be a REGION-level area.",
     )
+    if typing.TYPE_CHECKING:
+        region_id: uuid.UUID | None  # set by the region FK
     is_active = models.BooleanField[bool, bool](default=True)  # type: ignore[reportAssignmentType]
     is_staff = models.BooleanField[bool, bool](default=False)
     mfa_enabled = models.BooleanField[bool, bool](default=False)
@@ -118,6 +139,35 @@ class User(AbstractBaseUser, PermissionsMixin):
     def is_content_admin(self) -> bool:
         """True when this role may create, update and delete content."""
         return self.role in UserRole.admin_roles()
+
+    @property
+    def can_access_cms(self) -> bool:
+        """True when this role may use the EOC CMS frontend."""
+        return self.role in UserRole.cms_roles()
+
+    @property
+    def can_access_portal(self) -> bool:
+        """True when this role may use the EOC Portal frontend."""
+        return self.role in UserRole.portal_roles()
+
+    # --- user management ---------------------------------------------
+
+    def user_management_error(self, target: "User") -> str | None:
+        """Why this user may not manage *target*, or None when allowed.
+
+        Super Admin manages everyone. Regional Admin manages only regional-role
+        users in their own region. Every other role manages nobody (the GraphQL
+        permission classes reject them before this is reached).
+        """
+        if self.role == UserRole.SUPER_ADMIN:
+            return None
+        if self.role != UserRole.REGIONAL_ADMIN:
+            return OTHER_REGION_USER_MESSAGE
+        if self.region.id is None:
+            return REGION_NOT_ASSIGNED_MESSAGE
+        if target.role not in UserRole.regional_roles() or target.region_id != self.region_id:
+            return OTHER_REGION_USER_MESSAGE
+        return None
 
     def accessible_region_ids(self) -> set[uuid.UUID] | None:
         """Region ids this user may see data for.

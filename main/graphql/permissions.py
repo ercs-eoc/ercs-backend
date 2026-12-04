@@ -71,7 +71,7 @@ class _RolePermission(BasePermission):
 
 
 class IsSuperAdmin(_RolePermission):
-    """Super Admin only — user management + all portal and CMS access.
+    """Super Admin only.
 
     Matrix row: Super Admin | EOC Portal + CMS | National | All sections.
     """
@@ -85,8 +85,10 @@ class IsAdmin(_RolePermission):
 
     Both roles have full CRUD on the Portal + CMS (Regional Admin is further
     limited to their own region by row-level filtering in ``get_queryset``).
-    Used for all content mutations outside the PMER section, and for Teams
-    and Gallery queries (which view-only roles are excluded from).
+    Used for all content mutations outside the PMER section, for Teams
+    and Gallery queries (which view-only roles are excluded from), and for
+    user management (Regional Admin only manages regional users in their own
+    region, enforced in the users queries/serializer).
     """
 
     allowed_roles: typing.ClassVar[tuple[UserRole, ...]] = UserRole.admin_roles()
@@ -101,11 +103,7 @@ class IsPmerSection(_RolePermission):
     ``IsAdminDelete`` separately to block PMER Users from deleting.
     """
 
-    allowed_roles: typing.ClassVar[tuple[UserRole, ...]] = (
-        UserRole.SUPER_ADMIN,
-        UserRole.REGIONAL_ADMIN,
-        UserRole.PMER_USER,
-    )
+    allowed_roles: typing.ClassVar[tuple[UserRole, ...]] = UserRole.pmer_section_roles()
     message = _role_denied_message(allowed_roles)
 
 
@@ -118,12 +116,7 @@ class IsPortalUser(_RolePermission):
     separately gated to IsAdmin).
     """
 
-    allowed_roles: typing.ClassVar[tuple[UserRole, ...]] = (
-        UserRole.SUPER_ADMIN,
-        UserRole.HQ_USER,
-        UserRole.REGIONAL_ADMIN,
-        UserRole.REGIONAL_USER,
-    )
+    allowed_roles: typing.ClassVar[tuple[UserRole, ...]] = UserRole.portal_roles()
     message = _role_denied_message(allowed_roles)
 
 
@@ -208,6 +201,27 @@ def region_scope_condition(user: User, prefix: str = "") -> Q | None:
         # Regional user with no region assigned — can only see untagged rows.
         return Q(**{f"{prefix}region__isnull": True})
     return Q(**{f"{prefix}region__isnull": True}) | Q(**{region_field: region_id})
+
+
+def visibility_condition(
+    user: typing.Any,
+    public: Q,
+    private_roles: tuple[UserRole, ...],
+    prefix: str = "",
+) -> Q:
+    """Build a Q for records that have a public/private split.
+
+    - Public records (matching *public*) are visible to everyone, signed in or not.
+    - Everything else is visible only to *private_roles*, and regional roles
+      among them are limited to their own region plus records with no region.
+    """
+    if not (user and user.is_authenticated and user.role in private_roles):
+        return public
+    private = ~public
+    scope = region_scope_condition(typing.cast("User", user), prefix=prefix)
+    if scope is not None:
+        private &= scope
+    return public | private
 
 
 def apply_region_scope(queryset: typing.Any, info: Info, prefix: str = "") -> typing.Any:

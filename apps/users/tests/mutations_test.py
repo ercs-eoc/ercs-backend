@@ -1,9 +1,9 @@
 import typing
 
-from apps.geo.factories import AdminAreaFactory
+from apps.geo.factories import AdminAreaFactory, RegionFactory
 from apps.geo.models import AdminAreaLevel
 from apps.users.factories import UserFactory
-from apps.users.models import User
+from apps.users.models import OTHER_REGION_USER_MESSAGE, User
 from main.tests import TestCase
 
 
@@ -91,8 +91,16 @@ class TestUserMutations(TestCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.super_admin = UserFactory.create(role=User.Role.SUPER_ADMIN)
-        cls.staff = UserFactory.create(role=User.Role.REGIONAL_ADMIN)
+        cls.region = RegionFactory.create()
+        cls.other_region = RegionFactory.create()
+        cls.staff = UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=cls.region)
         cls.viewer = UserFactory.create(role=User.Role.HQ_USER)
+
+    def assert_refused(self, content: dict[str, typing.Any], operation: str, message: str) -> None:
+        assert "errors" not in content, content
+        resp = content["data"][operation]
+        assert resp["ok"] is False, content
+        assert message in str(resp["errors"]), content
 
     # ------------------------------------------------------------------
     # login
@@ -220,7 +228,7 @@ class TestUserMutations(TestCase):
         assert resp["ok"] is True, resp
         assert User.objects.get(email="regional@ercs.org").region.id == region.pk
 
-    def test_only_super_admin_can_create_user(self):
+    def test_non_admin_roles_cannot_create_user(self):
         for role in (User.Role.HQ_USER, User.Role.PMER_USER, User.Role.REGIONAL_USER):
             with self.subTest(role=role):
                 self.force_login(UserFactory.create(role=role))
@@ -237,7 +245,7 @@ class TestUserMutations(TestCase):
                 )
                 self.assert_permission_denied(content, "createUser")
 
-    def test_staff_cannot_create_user(self):
+    def test_regional_admin_cannot_create_national_user(self):
         self.force_login(self.staff)
         content = self.query_check(
             self.Mutation.CREATE_USER,
@@ -250,7 +258,7 @@ class TestUserMutations(TestCase):
                 },
             },
         )
-        self.assert_permission_denied(content, "createUser")
+        self.assert_refused(content, "createUser", OTHER_REGION_USER_MESSAGE)
 
     def test_unauthenticated_cannot_create_user(self):
         self.logout()
@@ -286,14 +294,14 @@ class TestUserMutations(TestCase):
         assert resp["result"]["fullName"] == "Updated Name"
         assert resp["result"]["isActive"] is False
 
-    def test_staff_cannot_update_user(self):
+    def test_regional_admin_cannot_update_national_user(self):
         self.force_login(self.staff)
         target = UserFactory.create(role=User.Role.HQ_USER)
         content = self.query_check(
             self.Mutation.UPDATE_USER,
             variables={"id": self.gID(target.pk), "data": {"fullName": "Hacked"}},
         )
-        self.assert_permission_denied(content, "updateUser")
+        self.assert_refused(content, "updateUser", OTHER_REGION_USER_MESSAGE)
 
     # ------------------------------------------------------------------
     # deleteUser
@@ -325,14 +333,14 @@ class TestUserMutations(TestCase):
         self.super_admin.refresh_from_db()
         assert self.super_admin.is_active is True
 
-    def test_staff_cannot_delete_user(self):
+    def test_regional_admin_cannot_delete_national_user(self):
         self.force_login(self.staff)
         target = UserFactory.create()
         content = self.query_check(
             self.Mutation.DELETE_USER,
             variables={"id": self.gID(target.pk)},
         )
-        self.assert_permission_denied(content, "deleteUser")
+        self.assert_refused(content, "deleteUser", OTHER_REGION_USER_MESSAGE)
 
     # ------------------------------------------------------------------
     # resetUserPassword
@@ -350,14 +358,14 @@ class TestUserMutations(TestCase):
         target.refresh_from_db()
         assert target.check_password("brandnewpassword")
 
-    def test_staff_cannot_reset_password(self):
+    def test_regional_admin_cannot_reset_password_national_user(self):
         self.force_login(self.staff)
         target = UserFactory.create(password="oldpassword")
         content = self.query_check(
             self.Mutation.RESET_USER_PASSWORD,
             variables={"id": self.gID(target.pk), "newPassword": "newpassword"},
         )
-        self.assert_permission_denied(content, "resetUserPassword")
+        self.assert_refused(content, "resetUserPassword", OTHER_REGION_USER_MESSAGE)
 
     # ------------------------------------------------------------------
     # updateMyPassword
@@ -424,3 +432,116 @@ class TestUserMutations(TestCase):
         resp = content["data"]["deleteUser"]
         assert resp["ok"] is False, resp
         assert resp["errors"][0]["messages"] == "This User no longer exists. It may already have been deleted."
+
+    # ------------------------------------------------------------------
+    # Regional Admin user management (own region, regional roles only)
+    # ------------------------------------------------------------------
+
+    def _create_as_staff(self, email: str, **data: typing.Any) -> dict[str, typing.Any]:
+        self.force_login(self.staff)
+        return self.query_check(
+            self.Mutation.CREATE_USER,
+            variables={"data": {"email": email, "fullName": "Regional", "password": "securepassword123", **data}},
+        )
+
+    def test_regional_admin_creates_user_in_own_region_by_default(self):
+        for role in User.Role.regional_roles():
+            with self.subTest(role=role):
+                email = f"own-{role.value}@ercs.org"
+                content = self._create_as_staff(email, role=role.name)
+                assert content["data"]["createUser"]["ok"] is True, content
+                assert User.objects.get(email=email).region_id == self.region.pk
+
+    def test_regional_admin_cannot_create_user_in_other_region(self):
+        content = self._create_as_staff(
+            "other@ercs.org",
+            role=User.Role.REGIONAL_USER.name,
+            region=self.gID(self.other_region.pk),
+        )
+        self.assert_refused(content, "createUser", OTHER_REGION_USER_MESSAGE)
+        assert not User.objects.filter(email="other@ercs.org").exists()
+
+    def test_regional_admin_cannot_assign_national_role(self):
+        for role in User.Role.national_roles():
+            with self.subTest(role=role):
+                email = f"national-{role.value}@ercs.org"
+                content = self._create_as_staff(email, role=role.name)
+                self.assert_refused(content, "createUser", OTHER_REGION_USER_MESSAGE)
+                assert not User.objects.filter(email=email).exists()
+
+    def test_regional_admin_can_update_user_in_own_region(self):
+        target = UserFactory.create(role=User.Role.REGIONAL_USER, region=self.region)
+        self.force_login(self.staff)
+        content = self.query_check(
+            self.Mutation.UPDATE_USER,
+            variables={"id": self.gID(target.pk), "data": {"fullName": "Renamed"}},
+        )
+        assert content["data"]["updateUser"]["ok"] is True, content
+        target.refresh_from_db()
+        assert target.full_name == "Renamed"
+
+    def test_regional_admin_cannot_move_user_to_other_region_or_national_role(self):
+        target = UserFactory.create(role=User.Role.REGIONAL_USER, region=self.region)
+        self.force_login(self.staff)
+        for data in (
+            {"region": self.gID(self.other_region.pk)},
+            {"role": User.Role.HQ_USER.name, "region": None},
+        ):
+            with self.subTest(data=data):
+                content = self.query_check(self.Mutation.UPDATE_USER, variables={"id": self.gID(target.pk), "data": data})
+                self.assert_refused(content, "updateUser", OTHER_REGION_USER_MESSAGE)
+        target.refresh_from_db()
+        assert (target.role, target.region_id) == (User.Role.REGIONAL_USER, self.region.pk)
+
+    def test_regional_admin_cannot_manage_user_in_other_region(self):
+        target = UserFactory.create(role=User.Role.REGIONAL_USER, region=self.other_region, password="oldpassword")
+        self.force_login(self.staff)
+        cases = (
+            (self.Mutation.UPDATE_USER, "updateUser", {"data": {"fullName": "Hacked"}}),
+            (self.Mutation.RESET_USER_PASSWORD, "resetUserPassword", {"newPassword": "newpassword123"}),
+            (self.Mutation.DELETE_USER, "deleteUser", {}),
+        )
+        for query, operation, variables in cases:
+            with self.subTest(operation=operation):
+                content = self.query_check(query, variables={"id": self.gID(target.pk), **variables})
+                self.assert_refused(content, operation, OTHER_REGION_USER_MESSAGE)
+        target.refresh_from_db()
+        assert target.full_name != "Hacked"
+        assert target.is_active is True
+        assert target.check_password("oldpassword")
+
+    def test_regional_admin_can_delete_and_reset_password_in_own_region(self):
+        target = UserFactory.create(role=User.Role.REGIONAL_USER, region=self.region, password="oldpassword")
+        self.force_login(self.staff)
+        content = self.query_check(
+            self.Mutation.RESET_USER_PASSWORD,
+            variables={"id": self.gID(target.pk), "newPassword": "brandnewpassword"},
+        )
+        assert content["data"]["resetUserPassword"]["ok"] is True, content
+        content = self.query_check(self.Mutation.DELETE_USER, variables={"id": self.gID(target.pk)})
+        assert content["data"]["deleteUser"]["ok"] is True, content
+        target.refresh_from_db()
+        assert target.check_password("brandnewpassword")
+        assert target.is_active is False
+
+    def test_regional_admin_cannot_delete_self(self):
+        self.force_login(self.staff)
+        content = self.query_check(self.Mutation.DELETE_USER, variables={"id": self.gID(self.staff.pk)})
+        self.assert_refused(content, "deleteUser", "You cannot deactivate your own account.")
+        self.staff.refresh_from_db()
+        assert self.staff.is_active is True
+
+    def test_regional_admin_without_region_is_refused(self):
+        self.force_login(UserFactory.create(role=User.Role.REGIONAL_ADMIN))
+        content = self.query_check(
+            self.Mutation.CREATE_USER,
+            variables={
+                "data": {
+                    "email": "noregion@ercs.org",
+                    "fullName": "No Region",
+                    "password": "securepassword123",
+                    "role": User.Role.REGIONAL_USER.name,
+                },
+            },
+        )
+        self.assert_refused(content, "createUser", "no region assigned")

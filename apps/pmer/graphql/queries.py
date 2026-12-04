@@ -2,8 +2,6 @@ import strawberry
 import strawberry_django
 from strawberry_django.pagination import OffsetPaginated
 
-from main.graphql.permissions import IsPmerSection
-
 from .filters import PmerCategoryFilter, PmerDocumentTypeFilter, PmerReportFilter
 from .orders import PmerReportOrder
 from .types import PmerCategoryType, PmerDocumentTypeType, PmerReportType
@@ -11,24 +9,24 @@ from .types import PmerCategoryType, PmerDocumentTypeType, PmerReportType
 
 @strawberry.type
 class Query:
+    # Lookups are open to everyone so public PMER reports can be filtered by them.
     pmer_categories: OffsetPaginated[PmerCategoryType] = strawberry_django.offset_paginated(
         filters=PmerCategoryFilter,
-        permission_classes=[IsPmerSection],
     )
 
-    pmer_category: PmerCategoryType = strawberry_django.field(permission_classes=[IsPmerSection])
+    pmer_category: PmerCategoryType = strawberry_django.field()
 
     pmer_document_types: OffsetPaginated[PmerDocumentTypeType] = strawberry_django.offset_paginated(
         filters=PmerDocumentTypeFilter,
-        permission_classes=[IsPmerSection],
     )
 
-    pmer_document_type: PmerDocumentTypeType = strawberry_django.field(permission_classes=[IsPmerSection])
+    pmer_document_type: PmerDocumentTypeType = strawberry_django.field()
 
     pmer_reports: OffsetPaginated[PmerReportType] = strawberry_django.offset_paginated(
         filters=PmerReportFilter,
         ordering=PmerReportOrder,
-        permission_classes=[IsPmerSection],
     )
 
-    pmer_report: PmerReportType = strawberry_django.field(permission_classes=[IsPmerSection])
+    # Open to everyone: PmerReportType.get_queryset hides PRIVATE reports from
+    # callers outside the PMER section roles.
+    pmer_report: PmerReportType = strawberry_django.field()
