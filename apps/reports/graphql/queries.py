@@ -2,8 +2,6 @@ import strawberry
 import strawberry_django
 from strawberry_django.pagination import OffsetPaginated
 
-from main.graphql.permissions import IsPortalUserQuery
-
 from .filters import LinkFilter, ReportFilter, ReportSummaryFilter, ThematicAreaFilter
 from .orders import LinkOrder
 from .types import LinkType, ReportSummaryType, ReportType, ThematicAreaType
@@ -32,10 +30,9 @@ class Query:
     internal_links: OffsetPaginated[LinkType] = strawberry_django.offset_paginated(
         filters=LinkFilter,
         ordering=LinkOrder,
-        permission_classes=[IsPortalUserQuery],
     )
 
-    link: LinkType = strawberry_django.field(permission_classes=[IsPortalUserQuery])
+    link: LinkType = strawberry_django.field()
 
     # Summaries follow their report's visibility (ReportSummaryType.get_queryset).
     report_summaries: OffsetPaginated[ReportSummaryType] = strawberry_django.offset_paginated(

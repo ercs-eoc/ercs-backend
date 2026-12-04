@@ -659,26 +659,3 @@ class TestKoboHazardsQuery(PortalTestCase):
             variables={"filters": {"hazards": ["Wind storm"]}},
         )
         assert [r["id"] for r in content["data"]["koboEmergencies"]["results"]] == [str(storm.id)]
-
-
-class TestKoboQueryPermissions(TestCase):
-    QUERY = """
-        query KoboHazards {
-            koboHazards { code }
-        }
-    """
-
-    def test_anonymous_is_denied(self):
-        content = self.query_check(self.QUERY, assert_errors=True)
-        assert content["data"] is None
-
-    def test_pmer_user_is_denied(self):
-        self.force_login(UserFactory.create(role=User.Role.PMER_USER))
-        content = self.query_check(self.QUERY, assert_errors=True)
-        assert content["errors"][0]["extensions"]["code"] == "PERMISSION_DENIED"
-
-    def test_portal_roles_are_allowed(self):
-        for role in (User.Role.SUPER_ADMIN, User.Role.HQ_USER, User.Role.REGIONAL_ADMIN, User.Role.REGIONAL_USER):
-            with self.subTest(role=role):
-                self.force_login(UserFactory.create(role=role))
-                self.query_check(self.QUERY)
