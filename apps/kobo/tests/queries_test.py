@@ -4,10 +4,21 @@ import uuid
 
 from apps.kobo.factories import KoboSubmissionFactory
 from apps.kobo.models import KoboForm, KoboHazard, KoboSyncState
+from apps.users.factories import UserFactory
+from apps.users.models import User
 from main.tests import TestCase
 
 
-class TestKoboStatsQuery(TestCase):
+class PortalTestCase(TestCase):
+    """Kobo portal queries require a logged-in portal role (not PMER User)."""
+
+    @typing.override
+    def setUp(self):
+        super().setUp()
+        self.force_login(UserFactory.create(role=User.Role.HQ_USER))
+
+
+class TestKoboStatsQuery(PortalTestCase):
     class Query:
         KOBO_STATS = """
             query KoboStats {
@@ -146,7 +157,7 @@ class TestStatsWindow(TestCase):
         assert stats.alert.people_affected == 1000
 
 
-class TestStatsDateRange(TestCase):
+class TestStatsDateRange(PortalTestCase):
     """An explicit date range replaces the default 6-month window (inclusive, open-ended)."""
 
     class Query:
@@ -256,7 +267,7 @@ class TestFieldResourceDedup(TestCase):
         assert build_kobo_stats().field.support_requested == 2
 
 
-class TestKoboEmergencyDetailQuery(TestCase):
+class TestKoboEmergencyDetailQuery(PortalTestCase):
     """`koboEmergency(id)` returns the alert detail joined with the RNA and Field
     reports that share its emergency code, numbered in submission order.
     """
@@ -381,7 +392,7 @@ class TestLabelResolver(TestCase):
         assert labels.resolve_one("group/notes", "some_value") == "some value"
 
 
-class TestKoboReportDetailQueries(TestCase):
+class TestKoboReportDetailQueries(PortalTestCase):
     """`koboRapidNeeds`/`koboFieldReport` return full detail with resolved chips."""
 
     class Query:
@@ -492,7 +503,7 @@ class TestKoboReportDetailQueries(TestCase):
         assert detail["latestDevelopments"] == "Early action activities in Korahe zone."
 
 
-class TestKoboEmergenciesFilter(TestCase):
+class TestKoboEmergenciesFilter(PortalTestCase):
     """`koboEmergencies(filters:)` narrows alerts by region and hazard."""
 
     class Query:
@@ -611,7 +622,7 @@ class TestKoboEmergenciesFilter(TestCase):
         }
 
 
-class TestKoboHazardsQuery(TestCase):
+class TestKoboHazardsQuery(PortalTestCase):
     """Lists the active hazard choices (seeded by migration), ordered by label."""
 
     QUERY = """

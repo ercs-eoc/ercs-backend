@@ -2,7 +2,7 @@ import strawberry
 import strawberry_django
 from strawberry_django.pagination import OffsetPaginated
 
-from main.graphql.permissions import IsAuthenticated
+from main.graphql.permissions import IsAdmin
 
 from .filters import GalleryAlbumFilter, GalleryImageFilter
 from .orders import GalleryAlbumOrder, GalleryImageOrder
@@ -14,15 +14,15 @@ class Query:
     gallery_albums: OffsetPaginated[GalleryAlbumType] = strawberry_django.offset_paginated(
         filters=GalleryAlbumFilter,
         ordering=GalleryAlbumOrder,
-        permission_classes=[IsAuthenticated],
+        permission_classes=[IsAdmin],
     )
 
     gallery_album: GalleryAlbumType = strawberry_django.field(
-        permission_classes=[IsAuthenticated],
+        permission_classes=[IsAdmin],
     )
 
     gallery_images: OffsetPaginated[GalleryImageType] = strawberry_django.offset_paginated(
         filters=GalleryImageFilter,
         ordering=GalleryImageOrder,
-        permission_classes=[IsAuthenticated],
+        permission_classes=[IsAdmin],
     )

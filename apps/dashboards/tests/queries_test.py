@@ -38,6 +38,11 @@ class TestExternalDashboardQueries(TestCase):
         cls.ops_db = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=0)
         cls.inactive = ExternalDashboardFactory.create(is_active=False, page=ExternalDashboard.Page.OPERATIONS)
 
+    @typing.override
+    def setUp(self):
+        super().setUp()
+        self.force_login(self.user)
+
     def test_all_dashboards(self):
         content = self.query_check(
             self.Query.DASHBOARDS,
@@ -119,6 +124,11 @@ class TestCapacityAndResourceQueries(TestCase):
             capacity_and_resource=cls.capacity_inactive,
             order=2,
         )
+
+    @typing.override
+    def setUp(self):
+        super().setUp()
+        self.force_login(self.user)
 
     def test_all_capacity_and_resources(self):
         content = self.query_check(

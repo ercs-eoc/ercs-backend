@@ -1,6 +1,7 @@
 import typing
 from unittest.mock import patch
 
+from apps.geo.factories import RegionFactory
 from apps.reports.factories import LinkFactory, ReportFactory, ThematicAreaFactory
 from apps.reports.models import DocumentExtractionRun, Link, Report, ThematicArea
 from apps.users.factories import UserFactory
@@ -112,8 +113,9 @@ class TestReportMutations(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.user = UserFactory.create()
-        cls.staff = UserFactory.create(role=User.Role.STAFF)
+        cls.user = UserFactory.create(role=User.Role.SUPER_ADMIN)
+        cls.viewer = UserFactory.create(role=User.Role.HQ_USER)
+        cls.staff = UserFactory.create(role=User.Role.SUPER_ADMIN)
         cls.thematic_area = ThematicAreaFactory.create()
 
     def test_create_iframe_report(self):
@@ -140,24 +142,61 @@ class TestReportMutations(TestCase):
         assert resp["result"]["visibility"] == Report.Visibility.PUBLIC.name
         mock_trigger.assert_called_once()
 
-    def test_create_report_requires_thematic_area_and_published_at(self):
+    def test_create_report_requires_published_at(self):
+        self.force_login(self.user)
+        content = self.query_check(
+            self.Mutation.CREATE_REPORT,
+            assert_errors=True,
+            variables={
+                "data": {
+                    "title": "Missing Required",
+                    "contentType": Report.ContentType.IFRAME.name,
+                    "iframeUrl": "https://example.com/embed",
+                    "thematicArea": str(self.thematic_area.pk),
+                },
+            },
+        )
+        assert "Field 'publishedAt' of required type" in content["errors"][0]["message"]
+        assert not Report.objects.filter(title="Missing Required").exists()
+
+    def test_create_report_type_report_requires_thematic_area(self):
         self.force_login(self.user)
         data = {
-            "title": "Missing Required",
+            "title": "Missing Thematic Area",
             "contentType": Report.ContentType.IFRAME.name,
             "iframeUrl": "https://example.com/embed",
-            "thematicArea": str(self.thematic_area.pk),
             "publishedAt": self.PUBLISHED_AT,
         }
-        for field in ("thematicArea", "publishedAt"):
-            with self.subTest(missing=field):
+        # report_type omitted (defaults to REPORT) and explicitly REPORT
+        for extra in ({}, {"reportType": Report.ReportType.REPORT.name}):
+            with self.subTest(extra=extra):
                 content = self.query_check(
                     self.Mutation.CREATE_REPORT,
-                    assert_errors=True,
-                    variables={"data": {k: v for k, v in data.items() if k != field}},
+                    variables={"data": {**data, **extra}},
                 )
-                assert f"Field '{field}' of required type" in content["errors"][0]["message"]
-        assert not Report.objects.filter(title="Missing Required").exists()
+                resp = content["data"]["createReport"]
+                assert resp["ok"] is False
+                assert "thematic area is required" in str(resp["errors"])
+        assert not Report.objects.filter(title="Missing Thematic Area").exists()
+
+    def test_create_non_report_type_without_thematic_area(self):
+        self.force_login(self.user)
+        content = self.query_check(
+            self.Mutation.CREATE_REPORT,
+            variables={
+                "data": {
+                    "title": "Manual Without Thematic Area",
+                    "contentType": Report.ContentType.IFRAME.name,
+                    "iframeUrl": "https://example.com/embed",
+                    "publishedAt": self.PUBLISHED_AT,
+                    "reportType": Report.ReportType.MANUAL.name,
+                },
+            },
+        )
+        resp = content["data"]["createReport"]
+        assert resp["ok"] is True
+        assert resp["errors"] is None
+        assert Report.objects.get(title="Manual Without Thematic Area").thematic_area is None
 
     def test_create_report_requires_auth(self):
         self.logout()
@@ -285,7 +324,7 @@ class TestReportMutations(TestCase):
         assert resp["result"]["linkType"] == Link.LinkType.EXTERNAL.name
 
     def test_viewer_cannot_create_link(self):
-        self.force_login(self.user)
+        self.force_login(self.viewer)
         content = self.query_check(
             self.Mutation.CREATE_LINK,
             variables={
@@ -321,7 +360,7 @@ class TestReportMutations(TestCase):
         assert not Link.objects.filter(pk=link.pk).exists()
 
     def test_viewer_cannot_delete_link(self):
-        self.force_login(self.user)
+        self.force_login(self.viewer)
         link = LinkFactory.create()
         content = self.query_check(
             self.Mutation.DELETE_LINK,
@@ -364,3 +403,21 @@ class TestReportMutations(TestCase):
         )
         resp = content["data"]["deleteReport"]
         assert resp["ok"] is False, resp
+
+
+class TestReportRegionScope(TestCase):
+    @typing.override
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.own_region, cls.other_region = RegionFactory.create_batch(2)
+        cls.regional_admin = UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=cls.own_region)
+
+    def test_delete_scoped_to_own_region(self):
+        self.force_login(self.regional_admin)
+        own = ReportFactory.create(region=self.own_region)
+        other = ReportFactory.create(region=self.other_region)
+        delete = TestReportMutations.Mutation.DELETE_REPORT
+        assert self.query_check(delete, variables={"id": str(own.pk)})["data"]["deleteReport"]["ok"] is True
+        assert self.query_check(delete, variables={"id": str(other.pk)})["data"]["deleteReport"]["ok"] is False
+        assert Report.objects.filter(pk=other.pk).exists()

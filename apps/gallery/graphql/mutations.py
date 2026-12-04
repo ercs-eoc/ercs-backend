@@ -11,7 +11,7 @@ from apps.gallery.serializers import (
     GalleryImageSerializer,
 )
 from main.graphql.context import Info
-from main.graphql.permissions import IsAuthenticatedDelete, IsAuthenticatedMutation
+from main.graphql.permissions import IsAdminDelete, IsAdminMutation
 from utils.graphql.drf import MutationCustomErrorType
 from utils.graphql.mutations import ModelMutation, handle_delete_mutation
 from utils.graphql.types import DeleteMutationResponseType, MutationResponseType
@@ -25,7 +25,7 @@ MAX_GALLERY_ALBUM_IMAGES = 100
 
 @strawberry.type
 class Mutation:
-    @strawberry_django.mutation(permission_classes=[IsAuthenticatedMutation])
+    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
     async def create_gallery_album(
         self,
         info: Info,
@@ -33,7 +33,7 @@ class Mutation:
     ) -> MutationResponseType[GalleryAlbumType]:
         return await ModelMutation(GalleryAlbumSerializer).handle_create_mutation(data, info)
 
-    @strawberry_django.mutation(permission_classes=[IsAuthenticatedMutation])
+    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
     async def update_gallery_album(
         self,
         info: Info,
@@ -43,7 +43,7 @@ class Mutation:
         instance = await GalleryAlbum.objects.aget(id=id)
         return await ModelMutation(GalleryAlbumUpdateSerializer).handle_update_mutation(data, info, instance)
 
-    @strawberry_django.mutation(permission_classes=[IsAuthenticatedMutation])
+    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
     async def bulk_create_gallery_images(
         self,
         info: Info,
@@ -79,7 +79,7 @@ class Mutation:
                 )
         return await ModelMutation(GalleryImageSerializer).handle_bulk_create_mutation(data.images, info)
 
-    @strawberry_django.mutation(permission_classes=[IsAuthenticatedDelete], handle_django_errors=False)
+    @strawberry_django.mutation(permission_classes=[IsAdminDelete], handle_django_errors=False)
     async def delete_gallery_image(
         self,
         info: Info,
@@ -87,7 +87,7 @@ class Mutation:
     ) -> DeleteMutationResponseType:
         return await handle_delete_mutation(GalleryImage, id=id)
 
-    @strawberry_django.mutation(permission_classes=[IsAuthenticatedDelete], handle_django_errors=False)
+    @strawberry_django.mutation(permission_classes=[IsAdminDelete], handle_django_errors=False)
     async def delete_gallery_album(
         self,
         info: Info,

@@ -14,7 +14,7 @@ from .models import User
 class UserFactory(DjangoModelFactory):
     email = factory.Sequence(lambda n: f"user{n}@ercs.org")
     full_name = factory.Faker("name")
-    role = User.Role.VIEWER
+    role = User.Role.HQ_USER
     is_active = True
 
     class Meta:

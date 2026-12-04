@@ -1,8 +1,10 @@
 import typing
 
+from apps.geo.factories import RegionFactory
 from apps.reports.factories import DocumentExtractionFactory, ReportFactory
 from apps.reports.models import DocumentExtraction, Report
 from apps.users.factories import UserFactory
+from apps.users.models import User
 from main.tests import TestCase
 
 
@@ -56,14 +58,30 @@ class TestReportQueries(TestCase):
             uploaded_by=cls.user,
         )
 
-    def test_anonymous_only_sees_public_reports(self):
-        content = self.query_check(
-            self.Query.REPORTS,
-            variables={"pagination": {"limit": 10, "offset": 0}},
-        )
-        data = content["data"]["reports"]
-        assert data["totalCount"] == 1
-        assert data["results"][0]["title"] == "Public Report"
+    def _titles(self) -> set[str]:
+        content = self.query_check(self.Query.REPORTS, variables={"pagination": {"limit": 50, "offset": 0}})
+        return {r["title"] for r in content["data"]["reports"]["results"]}
+
+    def test_anonymous_and_pmer_user_see_only_public_reports(self):
+        with self.subTest(role="anonymous"):
+            self.logout()
+            assert self._titles() == {"Public Report"}
+        with self.subTest(role=User.Role.PMER_USER):
+            self.force_login(UserFactory.create(role=User.Role.PMER_USER))
+            assert self._titles() == {"Public Report"}
+
+    def test_regional_user_sees_all_public_and_own_region_private_reports(self):
+        afar, tigray = RegionFactory.create_batch(2)
+        for region, name in ((afar, "Afar"), (tigray, "Tigray")):
+            for visibility in Report.Visibility:
+                ReportFactory.create(
+                    title=f"{name} {visibility.label}",
+                    region=region,
+                    visibility=visibility,
+                    uploaded_by=self.user,
+                )
+        self.force_login(UserFactory.create(role=User.Role.REGIONAL_USER, region=afar))
+        assert self._titles() == {"Public Report", "Private Report", "Afar Public", "Afar Private", "Tigray Public"}
 
     def test_authenticated_sees_all_reports(self):
         self.force_login(self.user)
@@ -147,13 +165,23 @@ class TestReportSummaryQuery(TestCase):
             status=DocumentExtraction.Status.PENDING,
         )
 
-    def test_requires_authentication(self):
-        content = self.query_check(
-            self.Query.REPORT_SUMMARIES,
-            assert_errors=True,
-            variables={"pagination": {"limit": 10, "offset": 0}},
-        )
-        assert "errors" in content
+    def test_summaries_follow_report_visibility(self):
+        DocumentExtractionFactory.create(report__visibility=Report.Visibility.PRIVATE)
+        cases = {"anonymous": None, User.Role.PMER_USER: UserFactory.create(role=User.Role.PMER_USER)}
+        for label, user in cases.items():
+            with self.subTest(role=label):
+                if user is None:
+                    self.logout()
+                else:
+                    self.force_login(user)
+                content = self.query_check(
+                    self.Query.REPORT_SUMMARIES,
+                    variables={"pagination": {"limit": 10, "offset": 0}},
+                )
+                assert content["data"]["reportSummaries"]["totalCount"] == 2
+        self.force_login(self.user)
+        content = self.query_check(self.Query.REPORT_SUMMARIES, variables={"pagination": {"limit": 10, "offset": 0}})
+        assert content["data"]["reportSummaries"]["totalCount"] == 3
 
     def test_authenticated_returns_all(self):
         self.force_login(self.user)
