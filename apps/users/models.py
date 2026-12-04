@@ -86,7 +86,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     )
     email = models.EmailField[str, str](unique=True)
     full_name = models.CharField[str, str](max_length=255)
-    role: int = IntegerChoicesField(choices_enum=UserRole, default=UserRole.HQ_USER)  # type: ignore[reportAssignmentType]
+    role: int = IntegerChoicesField(choices_enum=UserRole)  # type: ignore[reportAssignmentType]
     region = models.ForeignKey(
         "geo.AdminArea",
         null=True,

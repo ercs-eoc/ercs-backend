@@ -8,7 +8,7 @@ class UserCreateInput:
     email: str
     full_name: str
     password: str
-    role: UserRole = UserRole.HQ_USER
+    role: UserRole
     region: strawberry.ID | None = strawberry.UNSET
     is_active: bool = True
 

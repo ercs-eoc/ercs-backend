@@ -1887,7 +1887,7 @@ input UserCreateInput {
   email: String!
   fullName: String!
   password: String!
-  role: UserRole! = HQ_USER
+  role: UserRole!
   region: ID
   isActive: Boolean! = true
 }
