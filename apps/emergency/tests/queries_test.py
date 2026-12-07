@@ -1,6 +1,8 @@
 import typing
 
 from apps.emergency.factories import EmergencyFactory
+from apps.users.factories import UserFactory
+from apps.users.models import User
 from main.tests import TestCase
 
 
@@ -32,6 +34,11 @@ class TestEmergencyQueries(TestCase):
         super().setUpClass()
         cls.em1 = EmergencyFactory.create(name="Oromia Flood", disaster_type="Flood")
         cls.em2 = EmergencyFactory.create(name="Tigray Drought", disaster_type="Drought")
+
+    @typing.override
+    def setUp(self):
+        super().setUp()
+        self.force_login(UserFactory.create(role=User.Role.HQ_USER))
 
     def test_emergencies_query(self):
         content = self.query_check(

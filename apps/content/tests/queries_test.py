@@ -33,6 +33,11 @@ class TestNewsPostQueries(TestCase):
         cls.draft = NewsPostFactory.create(title="Draft Post", is_published=False, author=cls.user)
         cls.published = NewsPostFactory.create(title="Published Post", is_published=True, author=cls.user)
 
+    @typing.override
+    def setUp(self):
+        super().setUp()
+        self.force_login(self.user)
+
     def test_news_posts_query(self):
         content = self.query_check(
             self.Query.NEWS_POSTS,

@@ -4,6 +4,7 @@ from apps.geo.factories import RegionFactory
 from apps.pmer.factories import PmerCategoryFactory, PmerDocumentTypeFactory, PmerReportFactory
 from apps.pmer.models import PmerReport
 from apps.users.factories import UserFactory
+from apps.users.models import User
 from main.tests import TestCase
 
 
@@ -52,7 +53,7 @@ class TestPmerReportQueries(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.user = UserFactory.create()
+        cls.user = UserFactory.create(role=User.Role.PMER_USER)
         cls.afar = RegionFactory.create(name="Afar")
         cls.dpr = PmerCategoryFactory.create(name="DPR")
         cls.health_and_wash = PmerCategoryFactory.create(name="Health & WASH")
@@ -278,7 +279,7 @@ class TestPmerReportQueries(TestCase):
         assert result["visibilityDisplay"] == "Private"
 
     def test_authenticated_user_sees_private_reports(self):
-        """`PmerReportType.get_queryset` only hides PRIVATE rows from anonymous callers."""
+        """PMER section roles see PRIVATE reports as well as PUBLIC ones."""
         self.force_login(self.user)
         content = self.query_check(
             self.Query.PMER_REPORTS,
@@ -299,6 +300,46 @@ class TestPmerReportQueries(TestCase):
             variables={"id": str(no_region.pk)},
         )
         assert content["data"]["pmerReport"]["region"] is None
+
+    def test_pmer_section_roles_can_query(self):
+        for role in (User.Role.SUPER_ADMIN, User.Role.PMER_USER):
+            with self.subTest(role=role):
+                self.force_login(UserFactory.create(role=role))
+                content = self.query_check(self.Query.PMER_REPORTS, variables={"pagination": {"limit": 10, "offset": 0}})
+                assert content["data"]["pmerReports"]["totalCount"] == PmerReport.objects.count()
+
+    def _titles(self) -> set[str]:
+        content = self.query_check(self.Query.PMER_REPORTS, variables={"pagination": {"limit": 50, "offset": 0}})
+        return {r["title"] for r in content["data"]["pmerReports"]["results"]}
+
+    def test_anonymous_and_view_only_roles_see_only_public_reports(self):
+        public = set(PmerReport.objects.filter(visibility=PmerReport.Visibility.PUBLIC).values_list("title", flat=True))
+        region_users = {
+            User.Role.HQ_USER: None,
+            User.Role.REGIONAL_USER: self.tigray,
+        }
+        with self.subTest(role="anonymous"):
+            self.logout()
+            assert self._titles() == public
+        for role, region in region_users.items():
+            with self.subTest(role=role):
+                self.force_login(UserFactory.create(role=role, region=region))
+                assert self._titles() == public
+                assert "WASH Monitoring Q1" not in self._titles()
+
+    def test_private_report_detail_hidden_outside_pmer_roles(self):
+        self.logout()
+        content = self.query_check(self.Query.PMER_REPORT, assert_errors=True, variables={"id": str(self.wash_report.pk)})
+        assert content["data"] is None
+        content = self.query_check(self.Query.PMER_REPORT, variables={"id": str(self.dpr_report.pk)})
+        assert content["data"]["pmerReport"]["title"] == "Annual Preparedness Review"
+
+    def test_regional_admin_sees_all_public_and_own_region_private(self):
+        PmerReportFactory.create(title="Afar Private", region=self.afar, visibility=PmerReport.Visibility.PRIVATE)
+        PmerReportFactory.create(title="National Private", region=None, visibility=PmerReport.Visibility.PRIVATE)
+        PmerReportFactory.create(title="Tigray Public", region=self.tigray, visibility=PmerReport.Visibility.PUBLIC)
+        self.force_login(UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=self.afar))
+        assert self._titles() == {"Annual Preparedness Review", "Afar Private", "National Private", "Tigray Public"}
 
 
 class TestPmerLookupQueries(TestCase):
@@ -331,6 +372,11 @@ class TestPmerLookupQueries(TestCase):
         cls.annual_report = PmerDocumentTypeFactory.create(name="Annual Report")
         cls.strategic_plan = PmerDocumentTypeFactory.create(name="Strategic Plan")
 
+    @typing.override
+    def setUp(self):
+        super().setUp()
+        self.force_login(UserFactory.create(role=User.Role.PMER_USER))
+
     def test_pmer_categories(self):
         content = self.query_check(self.Query.PMER_CATEGORIES)
         resp = content["data"]["pmerCategories"]
@@ -349,3 +395,17 @@ class TestPmerLookupQueries(TestCase):
         resp = content["data"]["pmerDocumentTypes"]
         assert resp["totalCount"] == 2
         assert {r["name"] for r in resp["results"]} == {"Annual Plan", "Annual Report"}
+
+    def test_lookups_are_open_to_everyone(self):
+        cases: dict[str, User | None] = {
+            role.name: UserFactory.create(role=role) for role in (User.Role.HQ_USER, User.Role.REGIONAL_USER)
+        }
+        cases["anonymous"] = None
+        for label, user in cases.items():
+            with self.subTest(role=label):
+                if user is None:
+                    self.logout()
+                else:
+                    self.force_login(user)
+                assert self.query_check(self.Query.PMER_CATEGORIES)["data"]["pmerCategories"]["totalCount"] == 2
+                assert self.query_check(self.Query.PMER_DOCUMENT_TYPES)["data"]["pmerDocumentTypes"]["totalCount"] == 3

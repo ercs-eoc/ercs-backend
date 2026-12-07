@@ -9,6 +9,7 @@ from .types import PmerCategoryType, PmerDocumentTypeType, PmerReportType
 
 @strawberry.type
 class Query:
+    # Lookups are open to everyone so public PMER reports can be filtered by them.
     pmer_categories: OffsetPaginated[PmerCategoryType] = strawberry_django.offset_paginated(
         filters=PmerCategoryFilter,
     )
@@ -26,4 +27,6 @@ class Query:
         ordering=PmerReportOrder,
     )
 
+    # Open to everyone: PmerReportType.get_queryset hides PRIVATE reports from
+    # callers outside the PMER section roles.
     pmer_report: PmerReportType = strawberry_django.field()

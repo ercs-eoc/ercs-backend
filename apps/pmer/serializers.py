@@ -4,6 +4,7 @@ from django.core.files import File
 from django.core.validators import FileExtensionValidator
 from rest_framework import serializers
 
+from utils.region_scope import RegionScopedSerializerMixin
 from utils.validators import validate_report_file_size
 
 from .models import PmerCategory, PmerDocumentType, PmerReport
@@ -28,7 +29,7 @@ class PmerDocumentTypeSerializer(serializers.ModelSerializer):
         fields = ["name"]
 
 
-class PmerReportSerializer(serializers.ModelSerializer):
+class PmerReportSerializer(RegionScopedSerializerMixin, serializers.ModelSerializer):
     category = serializers.PrimaryKeyRelatedField(queryset=PmerCategory.objects.all())
     report_type = serializers.PrimaryKeyRelatedField(queryset=PmerDocumentType.objects.all())
 

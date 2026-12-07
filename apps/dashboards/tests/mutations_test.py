@@ -4,6 +4,7 @@ import uuid
 from apps.dashboards.factories import CapacityAndResourceFactory, ExternalDashboardFactory
 from apps.dashboards.models import CapacityAndResource, ExternalDashboard
 from apps.dashboards.serializers import ExternalDashboardSerializer
+from apps.geo.factories import RegionFactory
 from apps.users.factories import UserFactory
 from apps.users.models import User
 from main.tests import TestCase
@@ -121,8 +122,8 @@ class TestExternalDashboardMutations(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.staff = UserFactory.create(role=User.Role.STAFF)
-        cls.viewer = UserFactory.create(role=User.Role.VIEWER)
+        cls.staff = UserFactory.create(role=User.Role.SUPER_ADMIN)
+        cls.viewer = UserFactory.create(role=User.Role.HQ_USER)
         cls.capacity = CapacityAndResourceFactory.create()
 
     def test_create_dashboard(self):
@@ -598,8 +599,8 @@ class TestCapacityAndResourceMutations(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.staff = UserFactory.create(role=User.Role.STAFF)
-        cls.viewer = UserFactory.create(role=User.Role.VIEWER)
+        cls.staff = UserFactory.create(role=User.Role.SUPER_ADMIN)
+        cls.viewer = UserFactory.create(role=User.Role.HQ_USER)
 
     def test_create_capacity_and_resource(self):
         self.force_login(self.staff)
@@ -712,3 +713,69 @@ class TestCapacityAndResourceMutations(TestCase):
         assert not CapacityAndResource.objects.filter(pk=instance.pk).exists()
         dashboard.refresh_from_db()
         assert dashboard.capacity_and_resource is None
+
+
+class TestExternalDashboardRegionScope(TestCase):
+    """Regional Admin may only touch dashboards in their own region, including non-serializer mutations."""
+
+    M = TestExternalDashboardMutations.Mutation
+
+    @typing.override
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.own_region, cls.other_region = RegionFactory.create_batch(2)
+        cls.regional_admin = UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=cls.own_region)
+
+    @typing.override
+    def setUp(self):
+        super().setUp()
+        self.force_login(self.regional_admin)
+
+    def test_add_and_remove_home_on_own_region(self):
+        dashboard = ExternalDashboardFactory.create(region=self.own_region, show_on_home=False)
+        content = self.query_check(self.M.ADD_TO_HOME, variables={"id": str(dashboard.pk)})
+        assert content["data"]["addDashboardToHome"]["ok"] is True
+        content = self.query_check(self.M.REMOVE_FROM_HOME, variables={"id": str(dashboard.pk)})
+        assert content["data"]["removeDashboardFromHome"]["ok"] is True
+
+    def test_cannot_toggle_home_on_other_region(self):
+        dashboard = ExternalDashboardFactory.create(region=self.other_region, show_on_home=False)
+        content = self.query_check(self.M.ADD_TO_HOME, variables={"id": str(dashboard.pk)})
+        assert content["data"]["addDashboardToHome"]["ok"] is False
+        dashboard.refresh_from_db()
+        assert dashboard.show_on_home is False
+
+        dashboard.show_on_home = True
+        dashboard.save(update_fields=["show_on_home"])
+        content = self.query_check(self.M.REMOVE_FROM_HOME, variables={"id": str(dashboard.pk)})
+        assert content["data"]["removeDashboardFromHome"]["ok"] is False
+        dashboard.refresh_from_db()
+        assert dashboard.show_on_home is True
+
+    def test_bulk_order_rejects_other_region_dashboards(self):
+        own = ExternalDashboardFactory.create(region=self.own_region, order=1)
+        other = ExternalDashboardFactory.create(region=self.other_region, order=2)
+        content = self.query_check(
+            self.M.BULK_UPDATE_ORDER,
+            variables={"data": [{"id": str(own.pk), "order": 5}, {"id": str(other.pk), "order": 6}]},
+        )
+        assert content["data"]["bulkUpdateExternalDashboards"]["ok"] is False
+        own.refresh_from_db()
+        other.refresh_from_db()
+        assert (own.order, other.order) == (1, 2)
+
+    def test_cannot_delete_other_region_dashboard(self):
+        dashboard = ExternalDashboardFactory.create(region=self.other_region)
+        content = self.query_check(self.M.DELETE_DASHBOARD, variables={"id": str(dashboard.pk)})
+        assert content["data"]["deleteExternalDashboard"]["ok"] is False
+        assert ExternalDashboard.objects.filter(pk=dashboard.pk).exists()
+
+    def test_cannot_delete_other_region_capacity(self):
+        capacity = CapacityAndResourceFactory.create(region=self.other_region)
+        content = self.query_check(
+            TestCapacityAndResourceMutations.Mutation.DELETE_CAPACITY_AND_RESOURCE,
+            variables={"id": str(capacity.pk)},
+        )
+        assert content["data"]["deleteCapacityAndResource"]["ok"] is False
+        assert CapacityAndResource.objects.filter(pk=capacity.pk).exists()

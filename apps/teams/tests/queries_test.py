@@ -1,7 +1,10 @@
 import typing
 
+from apps.geo.factories import RegionFactory
 from apps.teams.factories import TeamFactory
+from apps.teams.models import TeamMember
 from apps.users.factories import UserFactory
+from apps.users.models import User
 from main.tests import TestCase
 
 
@@ -22,13 +25,37 @@ class TestTeamQueries(TestCase):
             }
         """
 
+        TEAM_MEMBERS = """
+            query TeamMembers($filters: TeamMemberFilter) {
+                teamMembers(filters: $filters) {
+                    totalCount
+                    results { id name sex }
+                }
+            }
+        """
+
     @typing.override
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.user = UserFactory.create()
+        cls.user = UserFactory.create(role=User.Role.REGIONAL_ADMIN)
         cls.team1 = TeamFactory.create(name="Alpha BDRT")
         cls.team2 = TeamFactory.create(name="Beta CBHFA")
+        region = RegionFactory.create()
+        cls.male_member = TeamMember.objects.create(
+            team=cls.team1,
+            name="Abebe",
+            position="Volunteer",
+            region=region,
+            sex=TeamMember.Sex.MALE,
+        )
+        cls.female_member = TeamMember.objects.create(
+            team=cls.team1,
+            name="Hana",
+            position="Volunteer",
+            region=region,
+            sex=TeamMember.Sex.FEMALE,
+        )
 
     def test_teams_require_auth(self):
         self.logout()
@@ -46,3 +73,32 @@ class TestTeamQueries(TestCase):
             variables={"pagination": {"limit": 10, "offset": 0}},
         )
         assert content["data"]["teams"]["totalCount"] == 2
+
+    def test_teams_allowed_for_admin_roles(self):
+        for role in (User.Role.SUPER_ADMIN, User.Role.REGIONAL_ADMIN):
+            with self.subTest(role=role):
+                self.force_login(UserFactory.create(role=role))
+                self.query_check(self.Query.TEAMS, variables={"pagination": {"limit": 10, "offset": 0}})
+
+    def test_teams_denied_for_non_admin_roles(self):
+        # Matrix: HQ User / Regional User see "All except Teams & Gallery"; PMER User is CMS PMER only.
+        for role in (User.Role.HQ_USER, User.Role.REGIONAL_USER, User.Role.PMER_USER):
+            with self.subTest(role=role):
+                self.force_login(UserFactory.create(role=role))
+                content = self.query_check(
+                    self.Query.TEAMS,
+                    assert_errors=True,
+                    variables={"pagination": {"limit": 10, "offset": 0}},
+                )
+                assert content["data"] is None
+
+    def test_team_members_filter_by_sex(self):
+        # NOTE: Super admin, so that members are not scoped to the user's region
+        self.force_login(UserFactory.create(role=User.Role.SUPER_ADMIN))
+        content = self.query_check(
+            self.Query.TEAM_MEMBERS,
+            variables={"filters": {"teamId": str(self.team1.pk), "sex": "FEMALE"}},
+        )
+        results = content["data"]["teamMembers"]["results"]
+        assert [item["id"] for item in results] == [str(self.female_member.pk)]
+        assert results[0]["sex"] == "FEMALE"
