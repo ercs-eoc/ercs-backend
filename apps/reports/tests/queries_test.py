@@ -1,7 +1,7 @@
 import typing
 
 from apps.geo.factories import RegionFactory
-from apps.reports.factories import DocumentExtractionFactory, ReportFactory
+from apps.reports.factories import DocumentExtractionFactory, FileReportFactory, ReportFactory
 from apps.reports.models import DocumentExtraction, Report
 from apps.users.factories import UserFactory
 from apps.users.models import User
@@ -119,6 +119,41 @@ class TestReportQueries(TestCase):
         results = content["data"]["reports"]["results"]
         assert len(results) == 1
         assert results[0]["title"] == "Public Report"
+
+
+class TestReportHasSummary(TestCase):
+    QUERY = """
+        query Reports($pagination: OffsetPaginationInput) {
+            reports(pagination: $pagination) {
+                results { id hasSummary }
+            }
+        }
+    """
+
+    def test_has_summary(self):
+        success = FileReportFactory.create()
+        DocumentExtractionFactory.create(report=success, status=DocumentExtraction.Status.SUCCESS)
+        pending = FileReportFactory.create()
+        DocumentExtractionFactory.create(report=pending, status=DocumentExtraction.Status.PENDING)
+        failed = FileReportFactory.create()
+        DocumentExtractionFactory.create(report=failed, status=DocumentExtraction.Status.FAILURE)
+        # A successful chunk of another type is not a document summary
+        other_chunk = FileReportFactory.create()
+        DocumentExtractionFactory.create(
+            report=other_chunk,
+            chunk_type=DocumentExtraction.ExtractionType.EXTRACTED_CONTENT,
+            status=DocumentExtraction.Status.SUCCESS,
+        )
+        no_summary = FileReportFactory.create()
+        content = self.query_check(self.QUERY, variables={"pagination": {"limit": 50, "offset": 0}})
+        has_summary = {r["id"]: r["hasSummary"] for r in content["data"]["reports"]["results"]}
+        assert has_summary == {
+            self.gID(success.pk): True,
+            self.gID(pending.pk): False,
+            self.gID(failed.pk): False,
+            self.gID(other_chunk.pk): False,
+            self.gID(no_summary.pk): False,
+        }
 
 
 class TestReportSummaryQuery(TestCase):

@@ -2,7 +2,7 @@ import strawberry
 import strawberry_django
 from asgiref.sync import sync_to_async
 from django.db import models
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from strawberry.types import Info
 
 from apps.reports.models import (
@@ -84,6 +84,19 @@ class ReportType:
     published_at: strawberry.auto
     created_at: strawberry.auto
     updated_at: strawberry.auto
+
+    # Annotated by the optimizer as a single EXISTS subquery, so list queries avoid N+1.
+    has_summary: bool = strawberry_django.field(
+        description="Whether this FILE report has a successfully generated document summary.",
+        annotate=Exists(
+            DocumentExtraction.objects.filter(
+                report=OuterRef("pk"),
+                report__content_type=ReportContentType.FILE,
+                chunk_type=DocumentExtraction.ExtractionType.DOCUMENT_SUMMARY,
+                status=DocumentExtractionStatus.SUCCESS,
+            ),
+        ),
+    )
 
     @classmethod
     def get_queryset(cls, queryset: models.QuerySet[Report], info: Info) -> models.QuerySet[Report]:

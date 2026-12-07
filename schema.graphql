@@ -1564,6 +1564,11 @@ type ReportType {
   publishedAt: DateTime
   createdAt: DateTime!
   updatedAt: DateTime!
+
+  """
+  Whether this FILE report has a successfully generated document summary.
+  """
+  hasSummary: Boolean!
   contentTypeDisplay: String!
   visibilityDisplay: String!
   reportTypeDisplay: String!
