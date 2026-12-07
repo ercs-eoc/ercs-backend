@@ -1702,6 +1702,7 @@ input TeamMemberFilter {
   id: ID
   teamId: ID
   position: String
+  sex: TeamMemberSex
   AND: TeamMemberFilter
   OR: TeamMemberFilter
   NOT: TeamMemberFilter
