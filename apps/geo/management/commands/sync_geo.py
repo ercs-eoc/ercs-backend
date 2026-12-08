@@ -8,7 +8,7 @@ Usage
 What it does
 ------------
 Upserts AdminArea rows for country (COUNTRY), region (REGION), and zone (ZONE)
-by calling three IFRC GO REST endpoints. Records are keyed on ifrc_id so the
+by calling three IFRC GO REST endpoints. Records are matched on pcode (fallback ifrc_id) so the
 command is safe to re-run — existing rows are updated in place, new rows are
 inserted.
 
@@ -104,10 +104,10 @@ class GeoSyncer:
 
         centroid_lat, centroid_lon = self._extract_centroid(data.get("bbox"))
 
-        area, created = AdminArea.objects.update_or_create(
+        area, created = self._upsert(
             ifrc_id=COUNTRY_IFRC_ID,
+            pcode=COUNTRY_PCODE,
             defaults={
-                "pcode": COUNTRY_PCODE,
                 "name": data["name"],
                 "level": AdminAreaLevel.COUNTRY,
                 "parent": None,
@@ -125,15 +125,15 @@ class GeoSyncer:
         country = AdminArea.objects.get(ifrc_id=COUNTRY_IFRC_ID)
         areas: list[AdminArea] = []
 
-        for record in self._paginate(url):
+        for record in self._latest_by_code(self._paginate(url)):
             ifrc_id: int = record["id"]
             pcode: str | None = record.get("code") or None
             centroid_lat, centroid_lon = self._extract_centroid(record.get("bbox"))
 
-            area, created = AdminArea.objects.update_or_create(
+            area, created = self._upsert(
                 ifrc_id=ifrc_id,
+                pcode=pcode,
                 defaults={
-                    "pcode": pcode,
                     "name": record["name"],
                     "level": AdminAreaLevel.REGION,
                     "parent": country,
@@ -155,7 +155,7 @@ class GeoSyncer:
         }
         areas: list[AdminArea] = []
 
-        for record in self._paginate(url):
+        for record in self._latest_by_code(self._paginate(url)):
             ifrc_id: int = record["id"]
             pcode: str | None = record.get("code") or None
             parent_ifrc_id: int = record["district_id"]
@@ -171,10 +171,10 @@ class GeoSyncer:
             if centroid_lat is None:
                 centroid_lat, centroid_lon = self._extract_centroid(record.get("bbox"))
 
-            area, created = AdminArea.objects.update_or_create(
+            area, created = self._upsert(
                 ifrc_id=ifrc_id,
+                pcode=pcode,
                 defaults={
-                    "pcode": pcode,
                     "name": record["name"],
                     "level": AdminAreaLevel.ZONE,
                     "parent": parent,
@@ -192,6 +192,54 @@ class GeoSyncer:
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+
+    def _upsert(self, ifrc_id: int, pcode: str | None, defaults: dict[str, Any]) -> tuple[AdminArea, bool]:
+        """Match existing row by pcode (fallback ifrc_id) and overwrite with latest source data, else create."""
+        area = AdminArea.objects.filter(pcode=pcode).first() if pcode else None
+        if area is None:
+            area = AdminArea.objects.filter(ifrc_id=ifrc_id).first()
+
+        if area is None:
+            return AdminArea.objects.create(ifrc_id=ifrc_id, pcode=pcode, **defaults), True
+
+        # Another row may still hold this ifrc_id (stale data) — release it so the unique constraint holds.
+        stale = AdminArea.objects.filter(ifrc_id=ifrc_id).exclude(pk=area.pk).first()
+        if stale is not None:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"  Releasing ifrc_id={ifrc_id} from stale AdminArea pk={stale.pk} ({stale.pcode} {stale.name})",
+                ),
+            )
+            stale.ifrc_id = None
+            stale.save(update_fields=["ifrc_id"])
+
+        # Matched by ifrc_id but pcode changed: make sure no other row holds the new pcode.
+        if pcode and area.pcode != pcode and AdminArea.objects.filter(pcode=pcode).exclude(pk=area.pk).exists():
+            raise ValueError(f"pcode {pcode!r} (ifrc_id={ifrc_id}) already used by another AdminArea; resolve manually.")
+
+        if area.name != defaults.get("name"):
+            self.stdout.write(f"  Renamed {pcode or '(no pcode)'}: {area.name!r} -> {defaults.get('name')!r}")
+
+        area.ifrc_id = ifrc_id
+        area.pcode = pcode
+        for field, value in defaults.items():
+            setattr(area, field, value)
+        area.save()
+        return area, False
+
+    def _latest_by_code(self, records: Iterator[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Drop deprecated records and keep one record per code: the latest (highest IFRC id)."""
+        by_code: dict[str, dict[str, Any]] = {}
+        no_code: list[dict[str, Any]] = []
+        for record in records:
+            if record.get("is_deprecated"):
+                continue
+            code = record.get("code")
+            if not code:
+                no_code.append(record)
+            elif code not in by_code or record["id"] > by_code[code]["id"]:
+                by_code[code] = record
+        return [*by_code.values(), *no_code]
 
     def _paginate(self, url: str) -> Iterator[dict[str, Any]]:
         """Follow IFRC GO pagination until next is null."""
