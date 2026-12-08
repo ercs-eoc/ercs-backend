@@ -2,6 +2,7 @@ import datetime
 import typing
 import uuid
 
+from apps.geo.factories import RegionFactory
 from apps.kobo.factories import KoboSubmissionFactory
 from apps.kobo.models import KoboForm, KoboHazard, KoboSyncState
 from apps.users.factories import UserFactory
@@ -91,6 +92,19 @@ class TestKoboStatsQuery(PortalTestCase):
         assert alert["source"]["lastFetchedAt"] is not None
         assert {b["key"]: b["count"] for b in alert["byHazard"]} == {"flood": 2}
         assert {b["key"]: b["count"] for b in alert["byRegion"]} == {"Oromia": 1, "Tigray": 1}
+
+    def test_regional_admin_stats_only_count_own_region(self):
+        oromia = RegionFactory.create(name="Oromia")
+        KoboSubmissionFactory.create(
+            form=KoboForm.EMERGENCY_ALERT,
+            emergency_code="EM-O",
+            region=oromia,
+            raw={"ppl_impact_group/ppl_affected": "70", "emergency_code/unique_code": "EM-O"},
+        )
+        self.force_login(UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=oromia))
+        alert = self.query_check(self.Query.KOBO_STATS)["data"]["koboStats"]["alert"]
+        assert alert["totalEmergencies"] == 1
+        assert alert["peopleAffected"] == 70
 
 
 class TestFieldReachedSum(TestCase):
@@ -348,6 +362,16 @@ class TestKoboEmergencyDetailQuery(PortalTestCase):
         assert [r["value"] for r in detail["rapidNeeds"]] == [5000, 3000]
         assert detail["rapidNeeds"][0]["label"] == f"{code} — RNA #1 (Woreda 1)"
         assert [r["value"] for r in detail["fieldReports"]] == [1800]
+
+    def test_regional_admin_cannot_see_other_region_alert(self):
+        afar, tigray = RegionFactory.create_batch(2)
+        alert = KoboSubmissionFactory.create(form=KoboForm.EMERGENCY_ALERT, region=tigray)
+        self.force_login(UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=afar))
+        content = self.query_check(self.Query.KOBO_EMERGENCY, variables={"id": str(alert.id)})
+        assert content["data"]["koboEmergency"] is None
+        self.force_login(UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=tigray))
+        content = self.query_check(self.Query.KOBO_EMERGENCY, variables={"id": str(alert.id)})
+        assert content["data"]["koboEmergency"] is not None
 
     def test_unknown_id_returns_null(self):
         content = self.query_check(

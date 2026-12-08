@@ -100,7 +100,10 @@ class ReportType:
 
     @classmethod
     def get_queryset(cls, queryset: models.QuerySet[Report], info: Info) -> models.QuerySet[Report]:
-        """PUBLIC reports for everyone; PRIVATE ones for portal roles (regional roles: own region)."""
+        """PUBLIC reports for anonymous callers; PRIVATE ones too for portal roles.
+
+        Signed-in regional roles see only reports tagged with their own region.
+        """
         condition = visibility_condition(
             info.context.request.user,
             Q(visibility=ReportVisibility.PUBLIC),

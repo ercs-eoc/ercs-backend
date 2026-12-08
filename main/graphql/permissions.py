@@ -85,7 +85,8 @@ class IsAdmin(_RolePermission):
 
     Both roles have full CRUD on the Portal + CMS (Regional Admin is further
     limited to their own region by row-level filtering in ``get_queryset``).
-    Used for all content mutations outside the PMER section, for Teams
+    Used for content mutations outside the PMER section (except Gallery,
+    which has no region and is Super Admin only), for Teams
     and Gallery queries (which view-only roles are excluded from), and for
     user management (Regional Admin only manages regional users in their own
     region, enforced in the users queries/serializer).
@@ -188,19 +189,18 @@ def region_scope_condition(user: User, prefix: str = "") -> Q | None:
 
     Returns ``None`` for national-scope roles (no restriction is needed).
 
-    For regional roles, rows whose region FK is NULL (i.e. national content
-    without a specific region) remain visible alongside regionally-tagged rows
-    that match the user's region. This means national content is always
-    readable by everyone; region-specific content is filtered by assignment.
+    Regional roles (Regional Admin, Regional User) see only rows tagged with
+    their own region: rows from other regions and rows with no region
+    (national content) are hidden. Signed out, they are treated like any other
+    anonymous visitor, so this only applies while logged in.
     """
     if not user.is_regional_scope:
         return None
-    region_field = f"{prefix}region_id" if prefix else "region_id"
     region_id = getattr(user, "region_id", None)
     if not region_id:
-        # Regional user with no region assigned — can only see untagged rows.
-        return Q(**{f"{prefix}region__isnull": True})
-    return Q(**{f"{prefix}region__isnull": True}) | Q(**{region_field: region_id})
+        # Regional user with no region assigned: nothing is in scope.
+        return Q(pk__in=[])
+    return Q(**{f"{prefix}region_id": region_id})
 
 
 def visibility_condition(
@@ -211,17 +211,26 @@ def visibility_condition(
 ) -> Q:
     """Build a Q for records that have a public/private split.
 
-    - Public records (matching *public*) are visible to everyone, signed in or not.
-    - Everything else is visible only to *private_roles*, and regional roles
-      among them are limited to their own region plus records with no region.
+    - Anonymous callers see public records (matching *public*) from all regions.
+    - Signed-in *private_roles* also see non-public records.
+    - Signed-in regional roles are limited to their own region for both public
+      and non-public records (see ``region_scope_condition``).
     """
-    if not (user and user.is_authenticated and user.role in private_roles):
+    if not (user and user.is_authenticated):
         return public
-    private = ~public
+    condition = Q() if user.role in private_roles else public
     scope = region_scope_condition(typing.cast("User", user), prefix=prefix)
     if scope is not None:
-        private &= scope
-    return public | private
+        condition &= scope
+    return condition
+
+
+def request_region_condition(info: Info, prefix: str = "") -> Q | None:
+    """Region-scope Q for the requesting user, or None when unrestricted."""
+    user = getattr(info.context.request, "user", None)
+    if user is None or not user.is_authenticated:
+        return None
+    return region_scope_condition(typing.cast("User", user), prefix=prefix)
 
 
 def apply_region_scope(queryset: typing.Any, info: Info, prefix: str = "") -> typing.Any:
@@ -230,10 +239,7 @@ def apply_region_scope(queryset: typing.Any, info: Info, prefix: str = "") -> ty
     Designed for use in a strawberry-django type's ``get_queryset`` classmethod.
     Anonymous callers and national-scope roles pass through unchanged.
     """
-    user = getattr(info.context.request, "user", None)
-    if user is None or not user.is_authenticated:
-        return queryset
-    condition = region_scope_condition(typing.cast("User", user), prefix=prefix)
+    condition = request_region_condition(info, prefix=prefix)
     if condition is None:
         return queryset
     return queryset.filter(condition)

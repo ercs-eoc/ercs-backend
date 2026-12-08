@@ -6,7 +6,7 @@ from apps.reports.models import DocumentExtractionRun, Link, Report, ThematicAre
 from apps.reports.models import ReportType as ReportTypeEnum
 from apps.reports.serializers import LinkSerializer, ReportSerializer, ThematicAreaSerializer
 from main.graphql.context import Info
-from main.graphql.permissions import IsAdminDelete, IsAdminMutation
+from main.graphql.permissions import IsAdminDelete, IsAdminMutation, IsSuperAdminDelete, IsSuperAdminMutation
 from utils.graphql.mutations import ModelMutation, handle_delete_mutation
 from utils.graphql.types import DeleteMutationResponseType, MutationResponseType
 
@@ -21,7 +21,7 @@ class ThematicAreaInput:
 
 @strawberry.type
 class Mutation:
-    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
+    @strawberry_django.mutation(permission_classes=[IsSuperAdminMutation])
     async def create_thematic_area(
         self,
         info: Info,
@@ -29,7 +29,7 @@ class Mutation:
     ) -> MutationResponseType[ThematicAreaType]:
         return await ModelMutation(ThematicAreaSerializer).handle_create_mutation(data, info)
 
-    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
+    @strawberry_django.mutation(permission_classes=[IsSuperAdminMutation])
     async def update_thematic_area(
         self,
         info: Info,
@@ -39,7 +39,7 @@ class Mutation:
         instance = await ThematicArea.objects.aget(id=id)
         return await ModelMutation(ThematicAreaSerializer).handle_update_mutation(data, info, instance)
 
-    @strawberry_django.mutation(permission_classes=[IsAdminDelete], handle_django_errors=False)
+    @strawberry_django.mutation(permission_classes=[IsSuperAdminDelete], handle_django_errors=False)
     async def delete_thematic_area(
         self,
         info: Info,
@@ -78,7 +78,7 @@ class Mutation:
             )
         return response
 
-    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
+    @strawberry_django.mutation(permission_classes=[IsSuperAdminMutation])
     async def create_link(
         self,
         info: Info,
@@ -86,7 +86,7 @@ class Mutation:
     ) -> MutationResponseType[LinkType]:
         return await ModelMutation(LinkSerializer).handle_create_mutation(data, info)
 
-    @strawberry_django.mutation(permission_classes=[IsAdminMutation])
+    @strawberry_django.mutation(permission_classes=[IsSuperAdminMutation])
     async def update_link(
         self,
         info: Info,
@@ -96,7 +96,7 @@ class Mutation:
         instance = await Link.objects.aget(id=id)
         return await ModelMutation(LinkSerializer).handle_update_mutation(data, info, instance)
 
-    @strawberry_django.mutation(permission_classes=[IsAdminDelete], handle_django_errors=False)
+    @strawberry_django.mutation(permission_classes=[IsSuperAdminMutation], handle_django_errors=False)
     async def delete_link(
         self,
         info: Info,

@@ -499,18 +499,27 @@ class TestPmerLookupMutations(TestCase):
             assert "still linked to 1 PMER Report" in resp["errors"][0]["messages"]
             assert type(obj).objects.filter(pk=obj.pk).exists()
 
-    def test_pmer_user_can_create_and_update_but_not_delete(self):
-        self.force_login(self.pmer_user)
-        for name, input_type, model, _ in self.LOOKUPS:
-            content = self.query_check(self.create_mutation(name, input_type), variables={"data": {"name": "ByPmer"}})
-            resp = content["data"][f"create{name}"]
-            assert resp["ok"] is True, resp
-            obj_id = resp["result"]["id"]
-            content = self.query_check(
-                self.update_mutation(name, input_type),
-                variables={"id": obj_id, "data": {"name": "ByPmer2"}},
-            )
-            assert content["data"][f"update{name}"]["ok"] is True
-            content = self.query_check(self.delete_mutation(name), variables={"id": obj_id})
-            self.assert_permission_denied(content, f"delete{name}")
-            assert model.objects.filter(pk=obj_id).exists()
+    def test_only_super_admin_can_create_update_delete(self):
+        for role in (User.Role.PMER_USER, User.Role.REGIONAL_ADMIN):
+            with self.subTest(role=role):
+                self.force_login(UserFactory.create(role=role))
+                for name, input_type, model, factory in self.LOOKUPS:
+                    content = self.query_check(
+                        self.create_mutation(name, input_type),
+                        variables={"data": {"name": "Blocked"}},
+                    )
+                    self.assert_permission_denied(content, f"create{name}")
+                    assert not model.objects.filter(name="Blocked").exists()
+
+                    obj = factory.create(name="Kept")
+                    content = self.query_check(
+                        self.update_mutation(name, input_type),
+                        variables={"id": str(obj.pk), "data": {"name": "Renamed"}},
+                    )
+                    self.assert_permission_denied(content, f"update{name}")
+                    assert model.objects.get(pk=obj.pk).name == "Kept"
+
+                    content = self.query_check(self.delete_mutation(name), variables={"id": str(obj.pk)})
+                    self.assert_permission_denied(content, f"delete{name}")
+                    assert model.objects.filter(pk=obj.pk).exists()
+                    obj.delete()

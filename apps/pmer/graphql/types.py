@@ -54,8 +54,8 @@ class PmerReportType:
         """PUBLIC reports are visible to everyone.
 
         PRIVATE reports are visible only to PMER section roles (Super Admin,
-        PMER User, Regional Admin), with Regional Admin limited to their own
-        region plus reports with no region.
+        PMER User, Regional Admin). Signed-in regional roles see only reports
+        tagged with their own region, public or private.
         """
         condition = visibility_condition(
             info.context.request.user,

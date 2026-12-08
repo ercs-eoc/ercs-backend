@@ -4,7 +4,7 @@ import strawberry_django
 from apps.pmer.models import PmerCategory, PmerDocumentType, PmerReport
 from apps.pmer.serializers import PmerCategorySerializer, PmerDocumentTypeSerializer, PmerReportSerializer
 from main.graphql.context import Info
-from main.graphql.permissions import IsAdminDelete, IsPmerSectionMutation
+from main.graphql.permissions import IsAdminDelete, IsPmerSectionMutation, IsSuperAdminDelete, IsSuperAdminMutation
 from utils.graphql.mutations import ModelMutation, handle_delete_mutation
 from utils.graphql.types import DeleteMutationResponseType, MutationResponseType
 
@@ -14,7 +14,7 @@ from .types import PmerCategoryType, PmerDocumentTypeType, PmerReportType
 
 @strawberry.type
 class Mutation:
-    @strawberry_django.mutation(permission_classes=[IsPmerSectionMutation])
+    @strawberry_django.mutation(permission_classes=[IsSuperAdminMutation])
     async def create_pmer_category(
         self,
         info: Info,
@@ -22,7 +22,7 @@ class Mutation:
     ) -> MutationResponseType[PmerCategoryType]:
         return await ModelMutation(PmerCategorySerializer).handle_create_mutation(data, info)
 
-    @strawberry_django.mutation(permission_classes=[IsPmerSectionMutation])
+    @strawberry_django.mutation(permission_classes=[IsSuperAdminMutation])
     async def update_pmer_category(
         self,
         info: Info,
@@ -32,7 +32,7 @@ class Mutation:
         instance = await PmerCategory.objects.aget(id=id)
         return await ModelMutation(PmerCategorySerializer).handle_update_mutation(data, info, instance)
 
-    @strawberry_django.mutation(permission_classes=[IsAdminDelete], handle_django_errors=False)
+    @strawberry_django.mutation(permission_classes=[IsSuperAdminDelete], handle_django_errors=False)
     async def delete_pmer_category(
         self,
         info: Info,
@@ -40,7 +40,7 @@ class Mutation:
     ) -> DeleteMutationResponseType:
         return await handle_delete_mutation(PmerCategory, id=id)
 
-    @strawberry_django.mutation(permission_classes=[IsPmerSectionMutation])
+    @strawberry_django.mutation(permission_classes=[IsSuperAdminMutation])
     async def create_pmer_document_type(
         self,
         info: Info,
@@ -48,7 +48,7 @@ class Mutation:
     ) -> MutationResponseType[PmerDocumentTypeType]:
         return await ModelMutation(PmerDocumentTypeSerializer).handle_create_mutation(data, info)
 
-    @strawberry_django.mutation(permission_classes=[IsPmerSectionMutation])
+    @strawberry_django.mutation(permission_classes=[IsSuperAdminMutation])
     async def update_pmer_document_type(
         self,
         info: Info,
@@ -58,7 +58,7 @@ class Mutation:
         instance = await PmerDocumentType.objects.aget(id=id)
         return await ModelMutation(PmerDocumentTypeSerializer).handle_update_mutation(data, info, instance)
 
-    @strawberry_django.mutation(permission_classes=[IsAdminDelete], handle_django_errors=False)
+    @strawberry_django.mutation(permission_classes=[IsSuperAdminDelete], handle_django_errors=False)
     async def delete_pmer_document_type(
         self,
         info: Info,

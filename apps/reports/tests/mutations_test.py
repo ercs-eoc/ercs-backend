@@ -380,6 +380,16 @@ class TestReportMutations(TestCase):
         assert resp["ok"] is True, resp
         assert not ThematicArea.objects.filter(pk=thematic_area.pk).exists()
 
+    def test_regional_admin_cannot_delete_thematic_area(self):
+        self.force_login(UserFactory.create(role=User.Role.REGIONAL_ADMIN))
+        thematic_area = ThematicAreaFactory.create(name="Protected Area")
+        content = self.query_check(
+            self.Mutation.DELETE_THEMATIC_AREA,
+            variables={"id": self.gID(thematic_area.pk)},
+        )
+        self.assert_permission_denied(content, "deleteThematicArea")
+        assert ThematicArea.objects.filter(pk=thematic_area.pk).exists()
+
     def test_cannot_delete_thematic_area_used_by_reports(self):
         self.force_login(self.staff)
         thematic_area = ThematicAreaFactory.create(name="In Use Area")
