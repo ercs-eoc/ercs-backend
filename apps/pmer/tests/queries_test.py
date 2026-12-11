@@ -313,19 +313,20 @@ class TestPmerReportQueries(TestCase):
         return {r["title"] for r in content["data"]["pmerReports"]["results"]}
 
     def test_anonymous_and_view_only_roles_see_only_public_reports(self):
-        public = set(PmerReport.objects.filter(visibility=PmerReport.Visibility.PUBLIC).values_list("title", flat=True))
-        region_users = {
-            User.Role.HQ_USER: None,
-            User.Role.REGIONAL_USER: self.tigray,
-        }
+        public = PmerReport.objects.filter(visibility=PmerReport.Visibility.PUBLIC)
+        all_public = set(public.values_list("title", flat=True))
+        tigray_public = set(public.filter(region=self.tigray).values_list("title", flat=True))
         with self.subTest(role="anonymous"):
             self.logout()
-            assert self._titles() == public
-        for role, region in region_users.items():
-            with self.subTest(role=role):
-                self.force_login(UserFactory.create(role=role, region=region))
-                assert self._titles() == public
-                assert "WASH Monitoring Q1" not in self._titles()
+            assert self._titles() == all_public
+        with self.subTest(role=User.Role.HQ_USER):
+            self.force_login(UserFactory.create(role=User.Role.HQ_USER))
+            assert self._titles() == all_public
+        with self.subTest(role=User.Role.REGIONAL_USER):
+            # Signed-in regional roles see only their own region, public included.
+            self.force_login(UserFactory.create(role=User.Role.REGIONAL_USER, region=self.tigray))
+            assert self._titles() == tigray_public
+            assert "WASH Monitoring Q1" not in self._titles()
 
     def test_private_report_detail_hidden_outside_pmer_roles(self):
         self.logout()
@@ -334,12 +335,18 @@ class TestPmerReportQueries(TestCase):
         content = self.query_check(self.Query.PMER_REPORT, variables={"id": str(self.dpr_report.pk)})
         assert content["data"]["pmerReport"]["title"] == "Annual Preparedness Review"
 
-    def test_regional_admin_sees_all_public_and_own_region_private(self):
+    def test_regional_admin_sees_only_own_region(self):
         PmerReportFactory.create(title="Afar Private", region=self.afar, visibility=PmerReport.Visibility.PRIVATE)
         PmerReportFactory.create(title="National Private", region=None, visibility=PmerReport.Visibility.PRIVATE)
         PmerReportFactory.create(title="Tigray Public", region=self.tigray, visibility=PmerReport.Visibility.PUBLIC)
         self.force_login(UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=self.afar))
-        assert self._titles() == {"Annual Preparedness Review", "Afar Private", "National Private", "Tigray Public"}
+        # Own region (public + private) only; national and other-region reports are hidden.
+        assert self._titles() == {"Annual Preparedness Review", "Afar Private"}
+
+    def test_regional_admin_sees_all_public_when_logged_out(self):
+        PmerReportFactory.create(title="Tigray Public", region=self.tigray, visibility=PmerReport.Visibility.PUBLIC)
+        self.logout()
+        assert {"Annual Preparedness Review", "Tigray Public"} <= self._titles()
 
 
 class TestPmerLookupQueries(TestCase):

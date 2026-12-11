@@ -16,6 +16,7 @@ from collections import Counter
 from typing import Any, NamedTuple
 
 import strawberry
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.kobo.graphql.types import (
@@ -106,16 +107,19 @@ def _source(form: KoboForm, confirmed: int) -> KoboSource:
     )
 
 
-def _confirmed(form: KoboForm, date_range: DateRange) -> list[Row]:
+def _confirmed(form: KoboForm, date_range: DateRange, scope: Q | None = None) -> list[Row]:
     """Approved submissions for a form, limited by submission date.
 
     With an explicit ``date_range`` its (inclusive, possibly open-ended) bounds
-    apply; otherwise the default ``STATS_WINDOW`` lookback does.
+    apply; otherwise the default ``STATS_WINDOW`` lookback does. *scope*
+    (a region-scope Q) further limits rows for regional users.
     """
     qs = KoboSubmission.objects.filter(
         form=form,
         validation_status=VALIDATION_STATUS_APPROVED,
     )
+    if scope is not None:
+        qs = qs.filter(scope)
     if date_range.is_set:
         if date_range.start is not None:
             qs = qs.filter(submission_time__date__gte=date_range.start)
@@ -126,8 +130,8 @@ def _confirmed(form: KoboForm, date_range: DateRange) -> list[Row]:
     return [Row(*values) for values in qs.values_list("raw", "region__name", "emergency_code", "kobo_id")]
 
 
-def _alert_stats(date_range: DateRange) -> AlertStats:
-    rows = _confirmed(KoboForm.EMERGENCY_ALERT, date_range)
+def _alert_stats(date_range: DateRange, scope: Q | None = None) -> AlertStats:
+    rows = _confirmed(KoboForm.EMERGENCY_ALERT, date_range, scope)
     # The promoted column, derived once during sync from `FORM_SPECS`.
     codes = {row.emergency_code for row in rows if row.emergency_code}
     return AlertStats(
@@ -143,8 +147,8 @@ def _alert_stats(date_range: DateRange) -> AlertStats:
     )
 
 
-def _rapid_needs_stats(date_range: DateRange) -> RapidNeedsStats:
-    rows = _confirmed(KoboForm.RAPID_NEEDS_ASSESSMENT, date_range)
+def _rapid_needs_stats(date_range: DateRange, scope: Q | None = None) -> RapidNeedsStats:
+    rows = _confirmed(KoboForm.RAPID_NEEDS_ASSESSMENT, date_range, scope)
     return RapidNeedsStats(
         source=_source(KoboForm.RAPID_NEEDS_ASSESSMENT, len(rows)),
         total_assessments=len(rows),
@@ -195,8 +199,8 @@ def _support_requested(rows: list[Row]) -> int:
     return len({_branch_key(row) for row in rows if row.raw.get("branch_sitrep/resources_group/support_required")})
 
 
-def _field_stats(date_range: DateRange) -> FieldStats:
-    rows = _confirmed(KoboForm.EMERGENCY_FIELD, date_range)
+def _field_stats(date_range: DateRange, scope: Q | None = None) -> FieldStats:
+    rows = _confirmed(KoboForm.EMERGENCY_FIELD, date_range, scope)
     return FieldStats(
         source=_source(KoboForm.EMERGENCY_FIELD, len(rows)),
         total_reports=len(rows),
@@ -217,6 +221,7 @@ def _field_stats(date_range: DateRange) -> FieldStats:
 def build_kobo_stats(
     start_date: datetime.date | None = None,
     end_date: datetime.date | None = None,
+    scope: Q | None = None,
 ) -> KoboStats:
     """Headline stats for submissions in ``[start_date, end_date]`` (by submission date).
 
@@ -225,9 +230,9 @@ def build_kobo_stats(
     date_range = DateRange(start=start_date, end=end_date)
     return KoboStats(
         generated_at=timezone.now(),
-        alert=_alert_stats(date_range),
-        rapid_needs=_rapid_needs_stats(date_range),
-        field=_field_stats(date_range),
+        alert=_alert_stats(date_range, scope),
+        rapid_needs=_rapid_needs_stats(date_range, scope),
+        field=_field_stats(date_range, scope),
     )
 
 
@@ -286,11 +291,12 @@ def _related_reports(
     return reports
 
 
-def build_emergency_detail(submission_id: str) -> KoboEmergencyDetail | None:
+def build_emergency_detail(submission_id: str, scope: Q | None = None) -> KoboEmergencyDetail | None:
     """Full detail for one approved Emergency Alert (by submission id), joined
     with the RNA and Field reports that share its emergency code.
     """
     alert = KoboSubmission.objects.filter(
+        scope or Q(),
         id=submission_id,
         form=KoboForm.EMERGENCY_ALERT,
         validation_status=VALIDATION_STATUS_APPROVED,
@@ -386,9 +392,10 @@ def _alert_region(code: str | None) -> str | None:
     return _humanize(alert.raw.get("geo/region-one")) if alert else None
 
 
-def build_rapid_needs_detail(submission_id: str) -> KoboRapidNeedsDetail | None:
+def build_rapid_needs_detail(submission_id: str, scope: Q | None = None) -> KoboRapidNeedsDetail | None:
     """Full detail for one approved Rapid Needs Assessment, with resolved chip labels."""
     sub = KoboSubmission.objects.filter(
+        scope or Q(),
         id=submission_id,
         form=KoboForm.RAPID_NEEDS_ASSESSMENT,
         validation_status=VALIDATION_STATUS_APPROVED,
@@ -440,9 +447,10 @@ def build_rapid_needs_detail(submission_id: str) -> KoboRapidNeedsDetail | None:
     )
 
 
-def build_field_report_detail(submission_id: str) -> KoboFieldReportDetail | None:
+def build_field_report_detail(submission_id: str, scope: Q | None = None) -> KoboFieldReportDetail | None:
     """Full detail for one approved Emergency Field Report, with resolved action labels."""
     sub = KoboSubmission.objects.filter(
+        scope or Q(),
         id=submission_id,
         form=KoboForm.EMERGENCY_FIELD,
         validation_status=VALIDATION_STATUS_APPROVED,

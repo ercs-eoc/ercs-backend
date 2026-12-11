@@ -70,7 +70,7 @@ class TestReportQueries(TestCase):
             self.force_login(UserFactory.create(role=User.Role.PMER_USER))
             assert self._titles() == {"Public Report"}
 
-    def test_regional_user_sees_all_public_and_own_region_private_reports(self):
+    def test_regional_user_sees_only_own_region_reports(self):
         afar, tigray = RegionFactory.create_batch(2)
         for region, name in ((afar, "Afar"), (tigray, "Tigray")):
             for visibility in Report.Visibility:
@@ -81,7 +81,8 @@ class TestReportQueries(TestCase):
                     uploaded_by=self.user,
                 )
         self.force_login(UserFactory.create(role=User.Role.REGIONAL_USER, region=afar))
-        assert self._titles() == {"Public Report", "Private Report", "Afar Public", "Afar Private", "Tigray Public"}
+        # Own region only (public + private); national and other-region reports are hidden.
+        assert self._titles() == {"Afar Public", "Afar Private"}
 
     def test_authenticated_sees_all_reports(self):
         self.force_login(self.user)

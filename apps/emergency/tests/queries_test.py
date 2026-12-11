@@ -1,6 +1,7 @@
 import typing
 
 from apps.emergency.factories import EmergencyFactory
+from apps.geo.factories import RegionFactory
 from apps.users.factories import UserFactory
 from apps.users.models import User
 from main.tests import TestCase
@@ -56,3 +57,17 @@ class TestEmergencyQueries(TestCase):
             },
         )
         assert content["data"]["emergencies"]["totalCount"] == 2
+
+    def test_regional_admin_sees_only_own_region(self):
+        oromia, tigray = RegionFactory.create_batch(2)
+        EmergencyFactory.create(name="Oromia Only", region=oromia)
+        EmergencyFactory.create(name="Tigray Only", region=tigray)
+        variables = {"pagination": {"limit": 10, "offset": 0}}
+        self.force_login(UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=oromia))
+        results = self.query_check(self.Query.EMERGENCIES, variables=variables)["data"]["emergencies"]["results"]
+        # National (no region) and other-region emergencies are hidden.
+        assert [r["name"] for r in results] == ["Oromia Only"]
+
+        self.logout()
+        content = self.query_check(self.Query.EMERGENCIES, variables=variables)
+        assert content["data"]["emergencies"]["totalCount"] == 4

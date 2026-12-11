@@ -301,6 +301,30 @@ class TestTeamMutations(TestCase):
         assert resp["ok"] is True, resp
         assert not Team.objects.filter(pk=team.pk).exists()
 
+    def test_regional_admin_cannot_create_update_delete_team(self):
+        self.force_login(UserFactory.create(role=User.Role.REGIONAL_ADMIN))
+        content = self.query_check(
+            self.Mutation.CREATE_TEAM,
+            variables={"data": {"name": "Blocked"}},
+        )
+        self.assert_permission_denied(content, "createTeam")
+        assert not Team.objects.filter(name="Blocked").exists()
+
+        team = TeamFactory.create(name="Kept")
+        content = self.query_check(
+            self.Mutation.UPDATE_TEAM,
+            variables={"id": str(team.pk), "data": {"name": "Renamed"}},
+        )
+        self.assert_permission_denied(content, "updateTeam")
+        assert Team.objects.get(pk=team.pk).name == "Kept"
+
+        content = self.query_check(
+            self.Mutation.DELETE_TEAM,
+            variables={"id": str(team.pk)},
+        )
+        self.assert_permission_denied(content, "deleteTeam")
+        assert Team.objects.filter(pk=team.pk).exists()
+
     def test_viewer_cannot_delete_team(self):
         self.force_login(self.viewer)
         team = TeamFactory.create()

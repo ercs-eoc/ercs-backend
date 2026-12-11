@@ -58,7 +58,8 @@ class TestGalleryMutations(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.staff = UserFactory.create(role=User.Role.REGIONAL_ADMIN)
+        cls.staff = UserFactory.create(role=User.Role.SUPER_ADMIN)
+        cls.regional_admin = UserFactory.create(role=User.Role.REGIONAL_ADMIN)
 
     def _bulk_create_images(self, album: GalleryAlbum, count: int) -> dict[str, typing.Any]:
         images = [{"album": str(album.pk), "image": None, "caption": f"Caption {i}", "order": i} for i in range(count)]
@@ -131,6 +132,23 @@ class TestGalleryMutations(TestCase):
         content = self._bulk_create_images(album, 1)
         self.assert_permission_denied(content, "bulkCreateGalleryImages")
         assert not GalleryImage.objects.filter(album=album).exists()
+
+    def test_regional_admin_cannot_bulk_create_gallery_images(self):
+        self.force_login(self.regional_admin)
+        album = GalleryAlbumFactory.create()
+        content = self._bulk_create_images(album, 1)
+        self.assert_permission_denied(content, "bulkCreateGalleryImages")
+        assert not GalleryImage.objects.filter(album=album).exists()
+
+    def test_regional_admin_cannot_delete_gallery_album(self):
+        self.force_login(self.regional_admin)
+        album = GalleryAlbumFactory.create()
+        content = self.query_check(
+            self.Mutation.DELETE_GALLERY_ALBUM,
+            variables={"id": str(album.pk)},
+        )
+        self.assert_permission_denied(content, "deleteGalleryAlbum")
+        assert GalleryAlbum.objects.filter(pk=album.pk).exists()
 
     def test_delete_gallery_image(self):
         self.force_login(self.staff)
