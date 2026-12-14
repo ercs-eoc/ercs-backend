@@ -36,7 +36,7 @@ class TestExternalDashboardQueries(TestCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.user = UserFactory.create()
-        cls.home_db = ExternalDashboardFactory.create(page=ExternalDashboard.Page.HOME, order=0)
+        cls.project_mapping_db = ExternalDashboardFactory.create(page=ExternalDashboard.Page.PROJECT_MAPPING, order=0)
         cls.ops_db = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=0)
         cls.inactive = ExternalDashboardFactory.create(is_active=False, page=ExternalDashboard.Page.OPERATIONS)
 
@@ -67,12 +67,12 @@ class TestExternalDashboardQueries(TestCase):
             self.Query.DASHBOARDS,
             variables={
                 "pagination": {"limit": 10, "offset": 0},
-                "filters": {"page": ExternalDashboard.Page.HOME.name},
+                "filters": {"page": ExternalDashboard.Page.PROJECT_MAPPING.name},
             },
         )
         results = content["data"]["externalDashboards"]["results"]
         assert len(results) == 1
-        assert results[0]["page"] == ExternalDashboard.Page.HOME.name
+        assert results[0]["page"] == ExternalDashboard.Page.PROJECT_MAPPING.name
 
 
 class TestCapacityAndResourceQueries(TestCase):

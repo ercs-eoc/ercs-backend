@@ -242,7 +242,7 @@ class TestExternalDashboardMutations(TestCase):
     def test_update_dashboard_wrong_page_for_capacity(self):
         self.force_login(self.staff)
         db = ExternalDashboardFactory.create(
-            page=ExternalDashboard.Page.HOME,
+            page=ExternalDashboard.Page.OPERATIONS,
             created_by=self.staff,
         )
         content = self.query_check(
@@ -264,7 +264,7 @@ class TestExternalDashboardMutations(TestCase):
                 "data": {
                     "title": "Inactive Home Dashboard",
                     "url": "https://app.powerbi.com/embed/inactive",
-                    "page": ExternalDashboard.Page.HOME.name,
+                    "page": ExternalDashboard.Page.OPERATIONS.name,
                     "showOnHome": True,
                     "isActive": False,
                 },
@@ -293,7 +293,7 @@ class TestExternalDashboardMutations(TestCase):
                 "data": {
                     "title": "Blocked",
                     "url": "https://example.com",
-                    "page": ExternalDashboard.Page.HOME.name,
+                    "page": ExternalDashboard.Page.OPERATIONS.name,
                 },
             },
         )
@@ -416,25 +416,25 @@ class TestExternalDashboardMutations(TestCase):
 
     def test_bulk_update_dashboard_order_result_sorted_across_pages(self):
         self.force_login(self.staff)
-        operations = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=1)
-        home = ExternalDashboardFactory.create(page=ExternalDashboard.Page.HOME, order=9)
+        operations = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=9)
+        project_mapping = ExternalDashboardFactory.create(page=ExternalDashboard.Page.PROJECT_MAPPING, order=1)
         content = self.query_check(
             self.Mutation.BULK_UPDATE_ORDER,
             variables={
                 "data": [
-                    {"id": str(operations.pk), "order": 1},
-                    {"id": str(home.pk), "order": 2},
+                    {"id": str(operations.pk), "order": 2},
+                    {"id": str(project_mapping.pk), "order": 1},
                 ],
             },
         )
         resp = content["data"]["bulkUpdateExternalDashboards"]
         assert resp["ok"] is True
-        # HOME (10) sorts before OPERATIONS (20) regardless of order value
+        # OPERATIONS (20) sorts before PROJECT_MAPPING (30) regardless of order value
         assert [item["page"] for item in resp["result"]] == [
-            ExternalDashboard.Page.HOME.name,
             ExternalDashboard.Page.OPERATIONS.name,
+            ExternalDashboard.Page.PROJECT_MAPPING.name,
         ]
-        assert [item["id"] for item in resp["result"]] == [str(home.pk), str(operations.pk)]
+        assert [item["id"] for item in resp["result"]] == [str(operations.pk), str(project_mapping.pk)]
 
     def test_bulk_update_dashboard_order_unknown_id(self):
         """An id that does not exist fails the whole batch and writes nothing."""
@@ -1007,7 +1007,7 @@ class TestExternalDashboardRegionScope(TestCase):
 
     def test_create_dashboard_without_entry_gets_auto_order_per_page_and_region(self):
         ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, region=self.own_region, order=2)
-        ExternalDashboardFactory.create(page=ExternalDashboard.Page.HOME, region=self.own_region, order=30)
+        ExternalDashboardFactory.create(page=ExternalDashboard.Page.PROJECT_MAPPING, region=self.own_region, order=30)
         ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, region=self.other_region, order=40)
         resp = self._create_dashboard(page=ExternalDashboard.Page.OPERATIONS.name)
         assert resp["ok"] is True, resp
