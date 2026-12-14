@@ -60,6 +60,38 @@ class TestTeamMutations(TestCase):
             }
         """
 
+        CREATE_TEAM_MEMBER = """
+            mutation CreateTeamMember($data: TeamMemberCreateInput!) {
+                createTeamMember(data: $data) {
+                    ... on TeamMemberTypeMutationResponseType {
+                        ok
+                        errors
+                        result {
+                            id
+                            name
+                            sex
+                        }
+                    }
+                }
+            }
+        """
+
+        UPDATE_TEAM_MEMBER = """
+            mutation UpdateTeamMember($id: ID!, $data: TeamMemberUpdateInput!) {
+                updateTeamMember(id: $id, data: $data) {
+                    ... on TeamMemberTypeMutationResponseType {
+                        ok
+                        errors
+                        result {
+                            id
+                            name
+                            sex
+                        }
+                    }
+                }
+            }
+        """
+
         BULK_CREATE_TEAM_MEMBERS = """
             mutation BulkCreateTeamMembers($data: TeamMemberBulkCreateInput!) {
                 bulkCreateTeamMembers(data: $data) {
@@ -171,6 +203,7 @@ class TestTeamMutations(TestCase):
                 "team": self.gID(team.pk),
                 "name": "Only Required",
                 "position": "Lead",
+                "sex": self.genum(TeamMember.Sex.MALE),
                 "region": self.gID(region.pk),
             },
         ]
@@ -183,13 +216,14 @@ class TestTeamMutations(TestCase):
         assert len(resp["result"]) == 1
         assert TeamMember.objects.count() == 1
         assert resp["result"][0]["region"] == self.gID(region.pk)
+        assert resp["result"][0]["sex"] == self.genum(TeamMember.Sex.MALE)
 
     def test_bulk_create_team_members_without_region_fails(self):
         self.force_login(self.staff)
         team = TeamFactory.create()
         members = [
             # region is required in the schema -> request must fail at validation
-            {"team": self.gID(team.pk), "name": "No Region", "position": "Lead"},
+            {"team": self.gID(team.pk), "name": "No Region", "position": "Lead", "sex": self.genum(TeamMember.Sex.MALE)},
         ]
         content = self.query_check(
             self.Mutation.BULK_CREATE_TEAM_MEMBERS,
@@ -199,6 +233,93 @@ class TestTeamMutations(TestCase):
         assert "errors" in content
         assert TeamMember.objects.count() == 0
 
+    def test_bulk_create_team_members_without_sex_fails(self):
+        self.force_login(self.staff)
+        team = TeamFactory.create()
+        region = RegionFactory.create()
+        members = [
+            # sex is required in the schema -> request must fail at validation
+            {"team": self.gID(team.pk), "name": "No Sex", "position": "Lead", "region": self.gID(region.pk)},
+        ]
+        content = self.query_check(
+            self.Mutation.BULK_CREATE_TEAM_MEMBERS,
+            assert_errors=True,
+            variables={"data": {"members": members}},
+        )
+        assert "errors" in content
+        assert TeamMember.objects.count() == 0
+
+    def test_create_team_member(self):
+        self.force_login(self.staff)
+        team = TeamFactory.create()
+        region = RegionFactory.create()
+        content = self.query_check(
+            self.Mutation.CREATE_TEAM_MEMBER,
+            variables={
+                "data": {
+                    "team": self.gID(team.pk),
+                    "name": "Created",
+                    "position": "Lead",
+                    "sex": self.genum(TeamMember.Sex.FEMALE),
+                    "region": self.gID(region.pk),
+                },
+            },
+        )
+        resp = content["data"]["createTeamMember"]
+        assert resp["ok"] is True, resp
+        assert resp["result"]["sex"] == self.genum(TeamMember.Sex.FEMALE)
+
+    def test_create_team_member_without_sex_fails(self):
+        self.force_login(self.staff)
+        team = TeamFactory.create()
+        region = RegionFactory.create()
+        content = self.query_check(
+            self.Mutation.CREATE_TEAM_MEMBER,
+            assert_errors=True,
+            variables={
+                "data": {"team": self.gID(team.pk), "name": "No Sex", "position": "Lead", "region": self.gID(region.pk)},
+            },
+        )
+        assert "errors" in content
+        assert TeamMember.objects.count() == 0
+
+    def test_update_team_member_without_sex_keeps_sex(self):
+        self.force_login(self.staff)
+        member = TeamMember.objects.create(
+            team=TeamFactory.create(),
+            name="Before",
+            position="Lead",
+            sex=TeamMember.Sex.FEMALE,
+            region=RegionFactory.create(),
+        )
+        content = self.query_check(
+            self.Mutation.UPDATE_TEAM_MEMBER,
+            variables={"id": str(member.pk), "data": {"name": "After"}},
+        )
+        resp = content["data"]["updateTeamMember"]
+        assert resp["ok"] is True, resp
+        assert resp["result"]["name"] == "After"
+        assert resp["result"]["sex"] == self.genum(TeamMember.Sex.FEMALE)
+
+    def test_update_team_member_with_null_sex_fails(self):
+        self.force_login(self.staff)
+        member = TeamMember.objects.create(
+            team=TeamFactory.create(),
+            name="Member",
+            position="Lead",
+            sex=TeamMember.Sex.FEMALE,
+            region=RegionFactory.create(),
+        )
+        content = self.query_check(
+            self.Mutation.UPDATE_TEAM_MEMBER,
+            variables={"id": str(member.pk), "data": {"sex": None}},
+        )
+        resp = content["data"]["updateTeamMember"]
+        assert resp["ok"] is False
+        assert resp["errors"] is not None
+        member.refresh_from_db()
+        assert member.sex == TeamMember.Sex.FEMALE
+
     def test_bulk_create_with_invalid_region_fails(self):
         self.force_login(self.staff)
         team = TeamFactory.create()
@@ -207,6 +328,7 @@ class TestTeamMutations(TestCase):
                 "team": self.gID(team.pk),
                 "name": "Bad Region",
                 "position": "Lead",
+                "sex": self.genum(TeamMember.Sex.MALE),
                 "region": "00000000-0000-0000-0000-000000000000",
             },
         ]
@@ -235,12 +357,19 @@ class TestTeamMutations(TestCase):
         team = TeamFactory.create()
         region = RegionFactory.create()
         members = [
-            {"team": self.gID(team.pk), "name": "Valid", "position": "Lead", "region": self.gID(region.pk)},
+            {
+                "team": self.gID(team.pk),
+                "name": "Valid",
+                "position": "Lead",
+                "sex": self.genum(TeamMember.Sex.MALE),
+                "region": self.gID(region.pk),
+            },
             # schema-valid but serializer-invalid (bad email) -> whole batch must fail
             {
                 "team": self.gID(team.pk),
                 "name": "Invalid",
                 "position": "Lead",
+                "sex": self.genum(TeamMember.Sex.MALE),
                 "region": self.gID(region.pk),
                 "email": "not-an-email",
             },
@@ -264,6 +393,7 @@ class TestTeamMutations(TestCase):
                 "team": "00000000-0000-0000-0000-000000000000",
                 "name": "Orphan",
                 "position": "Lead",
+                "sex": self.genum(TeamMember.Sex.MALE),
                 "region": self.gID(region.pk),
             },
         ]
@@ -281,7 +411,13 @@ class TestTeamMutations(TestCase):
         team = TeamFactory.create()
         region = RegionFactory.create()
         members = [
-            {"team": self.gID(team.pk), "name": "Blocked", "position": "Lead", "region": self.gID(region.pk)},
+            {
+                "team": self.gID(team.pk),
+                "name": "Blocked",
+                "position": "Lead",
+                "sex": self.genum(TeamMember.Sex.MALE),
+                "region": self.gID(region.pk),
+            },
         ]
         content = self.query_check(
             self.Mutation.BULK_CREATE_TEAM_MEMBERS,
@@ -351,7 +487,13 @@ class TestTeamMutations(TestCase):
     def test_staff_can_delete_team_member(self):
         self.force_login(self.staff)
         team = TeamFactory.create()
-        member = TeamMember.objects.create(team=team, name="Gone", position="Lead", region=RegionFactory.create())
+        member = TeamMember.objects.create(
+            team=team,
+            name="Gone",
+            position="Lead",
+            sex=TeamMember.Sex.MALE,
+            region=RegionFactory.create(),
+        )
         content = self.query_check(
             self.Mutation.DELETE_TEAM_MEMBER,
             variables={"id": str(member.pk)},
@@ -363,7 +505,13 @@ class TestTeamMutations(TestCase):
     def test_viewer_cannot_delete_team_member(self):
         self.force_login(self.viewer)
         team = TeamFactory.create()
-        member = TeamMember.objects.create(team=team, name="Stays", position="Lead", region=RegionFactory.create())
+        member = TeamMember.objects.create(
+            team=team,
+            name="Stays",
+            position="Lead",
+            sex=TeamMember.Sex.MALE,
+            region=RegionFactory.create(),
+        )
         content = self.query_check(
             self.Mutation.DELETE_TEAM_MEMBER,
             variables={"id": str(member.pk)},
@@ -374,7 +522,13 @@ class TestTeamMutations(TestCase):
     def test_deleting_team_cascades_to_members(self):
         self.force_login(self.staff)
         team = TeamFactory.create()
-        TeamMember.objects.create(team=team, name="Member", position="Lead", region=RegionFactory.create())
+        TeamMember.objects.create(
+            team=team,
+            name="Member",
+            position="Lead",
+            sex=TeamMember.Sex.MALE,
+            region=RegionFactory.create(),
+        )
         content = self.query_check(
             self.Mutation.DELETE_TEAM,
             variables={"id": str(team.pk)},
@@ -410,7 +564,13 @@ class TestTeamMemberRegionScope(TestCase):
         self.force_login(UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=self.own_region))
 
     def _bulk_create(self, region):  # type: ignore[reportMissingParameterType]
-        member = {"team": self.gID(self.team.pk), "name": "M", "position": "Volunteer", "region": self.gID(region.pk)}
+        member = {
+            "team": self.gID(self.team.pk),
+            "name": "M",
+            "position": "Volunteer",
+            "sex": self.genum(TeamMember.Sex.MALE),
+            "region": self.gID(region.pk),
+        }
         content = self.query_check(self.M.BULK_CREATE_TEAM_MEMBERS, variables={"data": {"members": [member]}})
         return content["data"]["bulkCreateTeamMembers"]
 
@@ -422,7 +582,13 @@ class TestTeamMemberRegionScope(TestCase):
         assert not TeamMember.objects.filter(region=self.other_region).exists()
 
     def test_cannot_delete_other_region_member(self):
-        member = TeamMember.objects.create(team=self.team, name="X", position="P", region=self.other_region)
+        member = TeamMember.objects.create(
+            team=self.team,
+            name="X",
+            position="P",
+            sex=TeamMember.Sex.MALE,
+            region=self.other_region,
+        )
         content = self.query_check(self.M.DELETE_TEAM_MEMBER, variables={"id": str(member.pk)})
         assert content["data"]["deleteTeamMember"]["ok"] is False
         assert TeamMember.objects.filter(pk=member.pk).exists()

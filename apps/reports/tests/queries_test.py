@@ -70,6 +70,29 @@ class TestReportQueries(TestCase):
             self.force_login(UserFactory.create(role=User.Role.PMER_USER))
             assert self._titles() == {"Public Report"}
 
+    def test_pmer_user_sees_public_reports_from_all_regions_but_no_private(self):
+        afar, tigray = RegionFactory.create_batch(2)
+        for region, name in ((afar, "Afar"), (tigray, "Tigray")):
+            for visibility in Report.Visibility:
+                ReportFactory.create(
+                    title=f"{name} {visibility.label}",
+                    region=region,
+                    visibility=visibility,
+                    uploaded_by=self.user,
+                )
+        self.force_login(UserFactory.create(role=User.Role.PMER_USER))
+        # National scope: public reports of every region (and national ones); private never.
+        assert self._titles() == {"Public Report", "Afar Public", "Tigray Public"}
+
+    def test_pmer_user_cannot_fetch_private_report(self):
+        self.force_login(UserFactory.create(role=User.Role.PMER_USER))
+        content = self.query_check(
+            self.Query.REPORT,
+            variables={"id": self.gID(self.private_report.pk)},
+            assert_errors=True,
+        )
+        assert content["data"] is None
+
     def test_regional_user_sees_only_own_region_reports(self):
         afar, tigray = RegionFactory.create_batch(2)
         for region, name in ((afar, "Afar"), (tigray, "Tigray")):

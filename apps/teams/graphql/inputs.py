@@ -22,7 +22,7 @@ class TeamMemberCreateInput:
     position: str
     email: str | None = strawberry.UNSET
     phone_number: str | None = strawberry.UNSET
-    sex: TeamMemberSex | None = strawberry.UNSET
+    sex: TeamMemberSex
     region: strawberry.ID
     woreda: strawberry.ID | None = strawberry.UNSET
     training: str | None = strawberry.UNSET

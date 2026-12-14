@@ -232,6 +232,69 @@ class TestReportMutations(TestCase):
         assert resp["errors"] is not None
 
     # ------------------------------------------------------------------
+    # owner
+    # ------------------------------------------------------------------
+
+    def _create_report(self, title: str, **extra: typing.Any) -> dict:
+        with patch("apps.reports.graphql.mutations.trigger_document_extraction"):
+            content = self.query_check(
+                self.Mutation.CREATE_REPORT,
+                variables={
+                    "data": {
+                        "title": title,
+                        "contentType": Report.ContentType.IFRAME.name,
+                        "iframeUrl": "https://example.com/embed",
+                        "thematicArea": str(self.thematic_area.pk),
+                        "publishedAt": self.PUBLISHED_AT,
+                        **extra,
+                    },
+                },
+            )
+        return content["data"]["createReport"]
+
+    def test_create_report_defaults_owner_to_user_full_name(self):
+        self.force_login(self.user)
+        for title, extra in (
+            ("Owner Omitted", {}),
+            ("Owner Blank", {"owner": "   "}),
+            ("Owner Null", {"owner": None}),
+        ):
+            with self.subTest(title=title):
+                resp = self._create_report(title, **extra)
+                assert resp["ok"] is True, resp["errors"]
+                assert Report.objects.get(title=title).owner == self.user.full_name
+
+    def test_create_report_keeps_provided_owner(self):
+        self.force_login(self.user)
+        resp = self._create_report("Owner Provided", owner="ERCS HQ")
+        assert resp["ok"] is True, resp["errors"]
+        assert Report.objects.get(title="Owner Provided").owner == "ERCS HQ"
+
+    def test_update_report_owner_is_immutable(self):
+        self.force_login(self.user)
+        report = ReportFactory.create(owner="Original Owner", uploaded_by=self.user)
+
+        content = self.query_check(
+            self.Mutation.UPDATE_REPORT,
+            variables={"id": str(report.pk), "data": {"owner": "New Owner"}},
+        )
+        resp = content["data"]["updateReport"]
+        assert resp["ok"] is False
+        assert "Owner can't be changed after creation." in str(resp["errors"])
+
+        for data in ({"owner": "Original Owner", "title": "Same Owner"}, {"title": "No Owner"}):
+            with self.subTest(data=data):
+                content = self.query_check(
+                    self.Mutation.UPDATE_REPORT,
+                    variables={"id": str(report.pk), "data": data},
+                )
+                resp = content["data"]["updateReport"]
+                assert resp["ok"] is True, resp["errors"]
+                report.refresh_from_db()
+                assert report.title == data["title"]
+                assert report.owner == "Original Owner"
+
+    # ------------------------------------------------------------------
     # deleteReport
     # ------------------------------------------------------------------
 

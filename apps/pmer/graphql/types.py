@@ -53,13 +53,14 @@ class PmerReportType:
     def get_queryset(cls, queryset: models.QuerySet[PmerReport], info: Info) -> models.QuerySet[PmerReport]:
         """PUBLIC reports are visible to everyone.
 
-        PRIVATE reports are visible only to PMER section roles (Super Admin,
-        PMER User, Regional Admin). Signed-in regional roles see only reports
-        tagged with their own region, public or private.
+        PRIVATE reports are visible only to ``UserRole.pmer_private_read_roles``
+        (Super Admin, PMER User, Regional Admin, Regional User); HQ User sees
+        public reports only. Signed-in regional roles see only reports tagged
+        with their own region, public or private.
         """
         condition = visibility_condition(
             info.context.request.user,
             Q(visibility=ReportVisibility.PUBLIC),
-            UserRole.pmer_section_roles(),
+            UserRole.pmer_private_read_roles(),
         )
         return queryset.filter(condition)

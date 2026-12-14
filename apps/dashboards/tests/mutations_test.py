@@ -161,6 +161,50 @@ class TestExternalDashboardMutations(TestCase):
         assert resp["ok"] is True
         assert resp["result"]["capacityAndResourceId"] == str(self.capacity.pk)
 
+    def test_staff_can_set_dashboard_order(self):
+        self.force_login(self.staff)
+        content = self.query_check(
+            self.Mutation.CREATE_DASHBOARD,
+            variables={
+                "data": {
+                    "title": "Explicit order",
+                    "url": "https://app.powerbi.com/embed/explicit",
+                    "page": ExternalDashboard.Page.OPERATIONS.name,
+                    "order": 42,
+                },
+            },
+        )
+        resp = content["data"]["createExternalDashboard"]
+        assert resp["ok"] is True, resp
+        dashboard = ExternalDashboard.objects.get(pk=resp["result"]["id"])
+        assert dashboard.order == 42
+
+        content = self.query_check(
+            self.Mutation.UPDATE_DASHBOARD,
+            variables={"id": str(dashboard.pk), "data": {"order": 2}},
+        )
+        assert content["data"]["updateExternalDashboard"]["ok"] is True
+        dashboard.refresh_from_db()
+        assert dashboard.order == 2
+
+    def test_staff_create_dashboard_without_order_gets_auto_order(self):
+        self.force_login(self.staff)
+        ExternalDashboardFactory.create(capacity_and_resource=self.capacity, region=None, order=9)
+        content = self.query_check(
+            self.Mutation.CREATE_DASHBOARD,
+            variables={
+                "data": {
+                    "title": "Auto order",
+                    "url": "https://app.powerbi.com/embed/auto",
+                    "page": ExternalDashboard.Page.CAPACITY_RESOURCES.name,
+                    "capacityAndResource": str(self.capacity.pk),
+                },
+            },
+        )
+        resp = content["data"]["createExternalDashboard"]
+        assert resp["ok"] is True, resp
+        assert ExternalDashboard.objects.get(pk=resp["result"]["id"]).order == 10
+
     def test_create_dashboard_wrong_page_for_capacity(self):
         self.force_login(self.staff)
         content = self.query_check(
@@ -575,6 +619,21 @@ class TestCapacityAndResourceMutations(TestCase):
             }
         """
 
+        BULK_UPDATE_ORDER = """
+            mutation BulkUpdateCapacityAndResources($data: [CapacityAndResourceOrderInput!]!) {
+                bulkUpdateCapacityAndResources(data: $data) {
+                    ... on CapacityAndResourceTypeListMutationResponseType {
+                        ok
+                        errors
+                        result {
+                            id
+                            order
+                        }
+                    }
+                }
+            }
+        """
+
         UPDATE_CAPACITY_AND_RESOURCE = """
             mutation UpdateCapacityAndResource($id: ID!, $data: CapacityAndResourceUpdateInput!) {
                 updateCapacityAndResource(id: $id, data: $data) {
@@ -611,7 +670,6 @@ class TestCapacityAndResourceMutations(TestCase):
                     "title": "Water & Sanitation",
                     "description": "WASH capacity overview",
                     "isActive": True,
-                    "order": 1,
                 },
             },
         )
@@ -628,7 +686,6 @@ class TestCapacityAndResourceMutations(TestCase):
                 "data": {
                     "title": "Blocked",
                     "isActive": True,
-                    "order": 0,
                 },
             },
         )
@@ -700,6 +757,107 @@ class TestCapacityAndResourceMutations(TestCase):
         self.assert_permission_denied(content, "deleteCapacityAndResource")
         assert CapacityAndResource.objects.filter(pk=instance.pk).exists()
 
+    def test_create_capacity_and_resource_auto_order(self):
+        """Order is not an input: each new entry goes after the highest existing order."""
+        self.force_login(self.staff)
+        region = RegionFactory.create()
+        CapacityAndResourceFactory.create(order=7, region=region)
+        CapacityAndResourceFactory.create(order=3)
+        orders = []
+        for title in ("First", "Second"):
+            content = self.query_check(
+                self.Mutation.CREATE_CAPACITY_AND_RESOURCE,
+                variables={"data": {"title": title, "isActive": True}},
+            )
+            resp = content["data"]["createCapacityAndResource"]
+            assert resp["ok"] is True, resp
+            orders.append(resp["result"]["order"])
+        assert orders == [8, 9]
+
+    def test_create_first_capacity_and_resource_gets_order_one(self):
+        self.force_login(self.staff)
+        content = self.query_check(
+            self.Mutation.CREATE_CAPACITY_AND_RESOURCE,
+            variables={"data": {"title": "Only", "isActive": True}},
+        )
+        assert content["data"]["createCapacityAndResource"]["result"]["order"] == 1
+
+    def test_staff_can_create_capacity_and_resource_for_any_region(self):
+        self.force_login(self.staff)
+        region = RegionFactory.create()
+        content = self.query_check(
+            self.Mutation.CREATE_CAPACITY_AND_RESOURCE,
+            variables={"data": {"title": "Regional", "isActive": True, "region": str(region.pk)}},
+        )
+        resp = content["data"]["createCapacityAndResource"]
+        assert resp["ok"] is True, resp
+        assert CapacityAndResource.objects.get(pk=resp["result"]["id"]).region_id == region.pk
+
+    def test_update_capacity_and_resource_keeps_order(self):
+        self.force_login(self.staff)
+        instance = CapacityAndResourceFactory.create(order=5)
+        content = self.query_check(
+            self.Mutation.UPDATE_CAPACITY_AND_RESOURCE,
+            variables={"id": str(instance.pk), "data": {"title": "Renamed"}},
+        )
+        assert content["data"]["updateCapacityAndResource"]["ok"] is True
+        instance.refresh_from_db()
+        assert instance.order == 5
+
+    def test_bulk_update_capacity_and_resource_order(self):
+        self.force_login(self.staff)
+        first, second, third = (CapacityAndResourceFactory.create(order=order) for order in (1, 2, 3))
+        content = self.query_check(
+            self.Mutation.BULK_UPDATE_ORDER,
+            variables={
+                "data": [
+                    {"id": str(first.pk), "order": 3},
+                    {"id": str(second.pk), "order": 1},
+                    {"id": str(third.pk), "order": 2},
+                ],
+            },
+        )
+        resp = content["data"]["bulkUpdateCapacityAndResources"]
+        assert resp["ok"] is True, resp
+        assert resp["errors"] is None
+        assert [item["id"] for item in resp["result"]] == [str(second.pk), str(third.pk), str(first.pk)]
+        assert [item["order"] for item in resp["result"]] == [1, 2, 3]
+        for entry, expected_order in ((first, 3), (second, 1), (third, 2)):
+            entry.refresh_from_db()
+            assert entry.order == expected_order
+
+    def test_bulk_update_capacity_and_resource_order_unknown_id(self):
+        """An id that does not exist fails the whole batch and writes nothing."""
+        self.force_login(self.staff)
+        entry = CapacityAndResourceFactory.create(order=1)
+        content = self.query_check(
+            self.Mutation.BULK_UPDATE_ORDER,
+            variables={
+                "data": [
+                    {"id": str(entry.pk), "order": 5},
+                    {"id": str(uuid.uuid4()), "order": 6},
+                ],
+            },
+        )
+        resp = content["data"]["bulkUpdateCapacityAndResources"]
+        assert resp["ok"] is False
+        assert resp["errors"] is not None
+        assert resp["result"] is None
+        entry.refresh_from_db()
+        assert entry.order == 1
+
+    def test_regional_admin_cannot_bulk_update_capacity_and_resource_order(self):
+        region = RegionFactory.create()
+        self.force_login(UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=region))
+        entry = CapacityAndResourceFactory.create(order=1, region=region)
+        content = self.query_check(
+            self.Mutation.BULK_UPDATE_ORDER,
+            variables={"data": [{"id": str(entry.pk), "order": 2}]},
+        )
+        self.assert_permission_denied(content, "bulkUpdateCapacityAndResources")
+        entry.refresh_from_db()
+        assert entry.order == 1
+
     def test_staff_can_delete_capacity_and_resource_with_linked_dashboard(self):
         self.force_login(self.staff)
         instance = CapacityAndResourceFactory.create()
@@ -753,14 +911,15 @@ class TestExternalDashboardRegionScope(TestCase):
         dashboard.refresh_from_db()
         assert dashboard.show_on_home is True
 
-    def test_bulk_order_rejects_other_region_dashboards(self):
+    def test_bulk_order_denied_for_regional_admin(self):
+        """Drag reorder is Super Admin only, even for the Regional Admin's own region."""
         own = ExternalDashboardFactory.create(region=self.own_region, order=1)
         other = ExternalDashboardFactory.create(region=self.other_region, order=2)
         content = self.query_check(
             self.M.BULK_UPDATE_ORDER,
             variables={"data": [{"id": str(own.pk), "order": 5}, {"id": str(other.pk), "order": 6}]},
         )
-        assert content["data"]["bulkUpdateExternalDashboards"]["ok"] is False
+        self.assert_permission_denied(content, "bulkUpdateExternalDashboards")
         own.refresh_from_db()
         other.refresh_from_db()
         assert (own.order, other.order) == (1, 2)
@@ -771,11 +930,111 @@ class TestExternalDashboardRegionScope(TestCase):
         assert content["data"]["deleteExternalDashboard"]["ok"] is False
         assert ExternalDashboard.objects.filter(pk=dashboard.pk).exists()
 
-    def test_cannot_delete_other_region_capacity(self):
-        capacity = CapacityAndResourceFactory.create(region=self.other_region)
+    def test_cannot_delete_capacity(self):
+        """Entries are Super Admin only, including ones in the Regional Admin's own region."""
+        for region in (self.own_region, self.other_region):
+            capacity = CapacityAndResourceFactory.create(region=region)
+            content = self.query_check(
+                TestCapacityAndResourceMutations.Mutation.DELETE_CAPACITY_AND_RESOURCE,
+                variables={"id": str(capacity.pk)},
+            )
+            self.assert_permission_denied(content, "deleteCapacityAndResource")
+            assert CapacityAndResource.objects.filter(pk=capacity.pk).exists()
+
+    def test_cannot_create_or_update_capacity(self):
         content = self.query_check(
-            TestCapacityAndResourceMutations.Mutation.DELETE_CAPACITY_AND_RESOURCE,
-            variables={"id": str(capacity.pk)},
+            TestCapacityAndResourceMutations.Mutation.CREATE_CAPACITY_AND_RESOURCE,
+            variables={"data": {"title": "Regional entry", "isActive": True}},
         )
-        assert content["data"]["deleteCapacityAndResource"]["ok"] is False
-        assert CapacityAndResource.objects.filter(pk=capacity.pk).exists()
+        self.assert_permission_denied(content, "createCapacityAndResource")
+
+        capacity = CapacityAndResourceFactory.create(region=self.own_region, title="Original")
+        content = self.query_check(
+            TestCapacityAndResourceMutations.Mutation.UPDATE_CAPACITY_AND_RESOURCE,
+            variables={"id": str(capacity.pk), "data": {"title": "Changed"}},
+        )
+        self.assert_permission_denied(content, "updateCapacityAndResource")
+        capacity.refresh_from_db()
+        assert capacity.title == "Original"
+
+    def _create_dashboard(self, capacity: CapacityAndResource | None = None, **extra: typing.Any) -> dict:
+        data: dict[str, typing.Any] = {
+            "title": "Regional dashboard",
+            "url": "https://app.powerbi.com/embed/regional",
+            "page": ExternalDashboard.Page.CAPACITY_RESOURCES.name,
+            **extra,
+        }
+        if capacity is not None:
+            data["capacityAndResource"] = str(capacity.pk)
+        content = self.query_check(self.M.CREATE_DASHBOARD, variables={"data": data})
+        return content["data"]["createExternalDashboard"]
+
+    def test_can_create_dashboard_in_national_entry_for_own_region(self):
+        national = CapacityAndResourceFactory.create(region=None)
+        resp = self._create_dashboard(national)
+        assert resp["ok"] is True, resp
+        dashboard = ExternalDashboard.objects.get(pk=resp["result"]["id"])
+        assert dashboard.capacity_and_resource_id == national.pk
+        assert dashboard.region_id == self.own_region.pk
+
+    def test_can_create_dashboard_in_other_region_entry_for_own_region(self):
+        other_entry = CapacityAndResourceFactory.create(region=self.other_region)
+        resp = self._create_dashboard(other_entry)
+        assert resp["ok"] is True, resp
+        assert ExternalDashboard.objects.get(pk=resp["result"]["id"]).region_id == self.own_region.pk
+
+    def test_cannot_create_dashboard_for_other_region(self):
+        national = CapacityAndResourceFactory.create(region=None)
+        resp = self._create_dashboard(national, region=str(self.other_region.pk))
+        assert resp["ok"] is False, resp
+        assert not ExternalDashboard.objects.filter(region=self.other_region).exists()
+
+    def test_create_dashboard_gets_auto_order_per_entry_and_region(self):
+        entry, other_entry = CapacityAndResourceFactory.create_batch(2, region=None)
+        ExternalDashboardFactory.create(capacity_and_resource=entry, region=self.own_region, order=4)
+        # Higher orders in another region or another entry do not count.
+        ExternalDashboardFactory.create(capacity_and_resource=entry, region=self.other_region, order=40)
+        ExternalDashboardFactory.create(capacity_and_resource=entry, region=None, order=50)
+        ExternalDashboardFactory.create(capacity_and_resource=other_entry, region=self.own_region, order=60)
+
+        # An explicit order from a Regional Admin is ignored on create.
+        resp = self._create_dashboard(entry, order=99)
+        assert resp["ok"] is True, resp
+        assert ExternalDashboard.objects.get(pk=resp["result"]["id"]).order == 5
+
+        resp = self._create_dashboard(other_entry)
+        assert ExternalDashboard.objects.get(pk=resp["result"]["id"]).order == 61
+
+    def test_create_dashboard_without_entry_gets_auto_order_per_page_and_region(self):
+        ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, region=self.own_region, order=2)
+        ExternalDashboardFactory.create(page=ExternalDashboard.Page.HOME, region=self.own_region, order=30)
+        ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, region=self.other_region, order=40)
+        resp = self._create_dashboard(page=ExternalDashboard.Page.OPERATIONS.name)
+        assert resp["ok"] is True, resp
+        assert ExternalDashboard.objects.get(pk=resp["result"]["id"]).order == 3
+
+        resp = self._create_dashboard(page=ExternalDashboard.Page.EMERGENCY_ALERTS.name)
+        assert ExternalDashboard.objects.get(pk=resp["result"]["id"]).order == 1
+
+    def test_cannot_change_dashboard_order(self):
+        dashboard = ExternalDashboardFactory.create(region=self.own_region, order=3)
+        content = self.query_check(
+            self.M.UPDATE_DASHBOARD,
+            variables={"id": str(dashboard.pk), "data": {"order": 7}},
+        )
+        resp = content["data"]["updateExternalDashboard"]
+        assert resp["ok"] is False, resp
+        assert resp["errors"][0]["field"] == "order"
+        dashboard.refresh_from_db()
+        assert dashboard.order == 3
+
+    def test_can_update_dashboard_when_order_is_unchanged(self):
+        """Resending the current order (e.g. a full form submit) is not a change."""
+        dashboard = ExternalDashboardFactory.create(region=self.own_region, order=3)
+        content = self.query_check(
+            self.M.UPDATE_DASHBOARD,
+            variables={"id": str(dashboard.pk), "data": {"order": 3, "title": "Renamed"}},
+        )
+        resp = content["data"]["updateExternalDashboard"]
+        assert resp["ok"] is True, resp
+        assert resp["result"]["title"] == "Renamed"

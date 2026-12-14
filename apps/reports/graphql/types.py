@@ -100,14 +100,14 @@ class ReportType:
 
     @classmethod
     def get_queryset(cls, queryset: models.QuerySet[Report], info: Info) -> models.QuerySet[Report]:
-        """PUBLIC reports for anonymous callers; PRIVATE ones too for portal roles.
+        """PUBLIC reports for anonymous callers; PRIVATE ones too for ``UserRole.report_private_read_roles``.
 
         Signed-in regional roles see only reports tagged with their own region.
         """
         condition = visibility_condition(
             info.context.request.user,
             Q(visibility=ReportVisibility.PUBLIC),
-            UserRole.portal_roles(),
+            UserRole.report_private_read_roles(),
         )
         return queryset.filter(condition)
 
@@ -131,7 +131,7 @@ class ReportSummaryType:
         condition = visibility_condition(
             info.context.request.user,
             Q(report__visibility=ReportVisibility.PUBLIC),
-            UserRole.portal_roles(),
+            UserRole.report_private_read_roles(),
             prefix="report__",
         )
         return queryset.filter(condition)

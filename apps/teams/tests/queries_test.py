@@ -81,7 +81,7 @@ class TestTeamQueries(TestCase):
                 self.query_check(self.Query.TEAMS, variables={"pagination": {"limit": 10, "offset": 0}})
 
     def test_teams_denied_for_non_admin_roles(self):
-        # Matrix: HQ User / Regional User see "All except Teams & Gallery"; PMER User is CMS PMER only.
+        # HQ / Regional / PMER Users can use the Portal but see "All except Teams & Gallery".
         for role in (User.Role.HQ_USER, User.Role.REGIONAL_USER, User.Role.PMER_USER):
             with self.subTest(role=role):
                 self.force_login(UserFactory.create(role=role))

@@ -65,6 +65,11 @@ class ReportSerializer(RegionScopedSerializerMixin, serializers.ModelSerializer)
             raise serializers.ValidationError("Cannot change visibility from PRIVATE to PUBLIC.")
         return value
 
+    def validate_owner(self, value: str | None) -> str | None:
+        if self.instance and self.instance.owner and value != self.instance.owner:
+            raise serializers.ValidationError("Owner can't be changed after creation.")
+        return value
+
     @typing.override
     def validate(self, attrs: dict) -> dict:
         content_type = attrs.get("content_type", getattr(self.instance, "content_type", None))
@@ -89,4 +94,6 @@ class ReportSerializer(RegionScopedSerializerMixin, serializers.ModelSerializer)
         request = self.context.get("request")
         if request and hasattr(request, "user") and request.user.is_authenticated:
             validated_data.setdefault("uploaded_by", request.user)
+            if not (validated_data.get("owner") or "").strip():
+                validated_data["owner"] = request.user.full_name or request.user.email
         return super().create(validated_data)

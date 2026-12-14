@@ -101,7 +101,7 @@ class TestUserQueries(TestCase):
         expected = {
             User.Role.SUPER_ADMIN: (True, True),
             User.Role.HQ_USER: (False, True),
-            User.Role.PMER_USER: (True, False),
+            User.Role.PMER_USER: (True, True),
             User.Role.REGIONAL_ADMIN: (True, True),
             User.Role.REGIONAL_USER: (False, True),
         }

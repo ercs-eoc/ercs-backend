@@ -46,22 +46,16 @@ class CapacityAndResourceType:
     region_id: strawberry.ID | None
     is_active: strawberry.auto
     order: strawberry.auto
+    # Entries are visible to everyone (not region-scoped); the dashboards inside them are
+    # scoped through ``ExternalDashboardType.get_queryset``.
     dashboards: list[ExternalDashboardType]
     created_by_id: strawberry.ID
 
     @strawberry.field
     @sync_to_async
-    def dashboards_count(self) -> int:
-        return self.dashboards.count()  # type: ignore[reportAttributeAccessIssue]
+    def dashboards_count(self, info: Info) -> int:
+        dashboards = self.dashboards.all()  # type: ignore[reportAttributeAccessIssue]
+        return ExternalDashboardType.get_queryset(dashboards, info).count()
 
     created_at: strawberry.auto
     updated_at: strawberry.auto
-
-    @classmethod
-    def get_queryset(
-        cls,
-        queryset: models.QuerySet[CapacityAndResource],
-        info: Info,
-    ) -> models.QuerySet[CapacityAndResource]:
-        """Scope capacity & resources to the requesting regional user's region."""
-        return apply_region_scope(queryset, info)

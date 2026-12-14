@@ -28,5 +28,5 @@ class Query:
     )
 
     # Open to everyone: PmerReportType.get_queryset hides PRIVATE reports from
-    # callers outside the PMER section roles.
+    # callers outside UserRole.pmer_private_read_roles().
     pmer_report: PmerReportType = strawberry_django.field()

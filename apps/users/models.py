@@ -21,7 +21,8 @@ class UserRole(models.IntegerChoices):
       national scope (all regions), user management.
     - HQ_USER: HQ program team / management / partners. View only, national scope.
     - PMER_USER: HQ PMER users. Read/Create/Update limited to the PMER section
-      of the CMS (no delete), national scope.
+      of the CMS (no delete), national scope. On the EOC Portal they see public
+      data of all sections, private data only in the PMER section, and no Teams.
     - REGIONAL_ADMIN: Regional EOC Coordinators. Full CRUD on Portal + CMS,
       scoped to their assigned region.
     - REGIONAL_USER: Regional branch users. View only, scoped to their region.
@@ -61,12 +62,30 @@ class UserRole(models.IntegerChoices):
     @classmethod
     def portal_roles(cls) -> tuple["UserRole", ...]:
         """Roles that may sign in to the EOC Portal."""
+        return (cls.SUPER_ADMIN, cls.HQ_USER, cls.PMER_USER, cls.REGIONAL_ADMIN, cls.REGIONAL_USER)
+
+    @classmethod
+    def report_private_read_roles(cls) -> tuple["UserRole", ...]:
+        """Roles that may see private Reports (and their summaries).
+
+        Regional roles are further limited to their own region (see
+        ``region_scope_condition``). PMER User sees public Reports only.
+        """
         return (cls.SUPER_ADMIN, cls.HQ_USER, cls.REGIONAL_ADMIN, cls.REGIONAL_USER)
 
     @classmethod
     def pmer_section_roles(cls) -> tuple["UserRole", ...]:
-        """Roles that may manage the PMER section and see private PMER reports."""
+        """Roles that may manage the PMER section."""
         return (cls.SUPER_ADMIN, cls.PMER_USER, cls.REGIONAL_ADMIN)
+
+    @classmethod
+    def pmer_private_read_roles(cls) -> tuple["UserRole", ...]:
+        """Roles that may see private PMER reports.
+
+        Regional roles are further limited to their own region (see
+        ``region_scope_condition``). HQ User sees public PMER reports only.
+        """
+        return (cls.SUPER_ADMIN, cls.PMER_USER, cls.REGIONAL_ADMIN, cls.REGIONAL_USER)
 
 
 class User(AbstractBaseUser, PermissionsMixin):
