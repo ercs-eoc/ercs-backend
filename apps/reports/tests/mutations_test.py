@@ -1,3 +1,4 @@
+import datetime
 import typing
 from unittest.mock import patch
 
@@ -293,6 +294,81 @@ class TestReportMutations(TestCase):
                 report.refresh_from_db()
                 assert report.title == data["title"]
                 assert report.owner == "Original Owner"
+
+    # ------------------------------------------------------------------
+    # published_at
+    # ------------------------------------------------------------------
+
+    # 2026-06-15 10:00 in Addis Ababa (UTC+3)
+    NOW = datetime.datetime(2026, 6, 15, 7, tzinfo=datetime.UTC)
+    FUTURE_DATE_ERROR = "Published date cannot be in the future."
+
+    def test_create_report_published_at_cannot_be_in_future(self):
+        self.force_login(self.user)
+        with patch("django.utils.timezone.now", return_value=self.NOW):
+            for title, published_at, ok in (
+                ("Published Past", "2025-01-01", True),
+                ("Published Today", "2026-06-15", True),
+                ("Published Today Late", "2026-06-15T23:59:00+03:00", True),
+                ("Published Tomorrow", "2026-06-16", False),
+                ("Published Tomorrow Addis", "2026-06-16T00:00:00+03:00", False),
+            ):
+                with self.subTest(title=title):
+                    resp = self._create_report(title, publishedAt=published_at)
+                    assert resp["ok"] is ok, resp["errors"]
+                    if ok:
+                        assert Report.objects.filter(title=title).exists()
+                    else:
+                        assert self.FUTURE_DATE_ERROR in str(resp["errors"])
+                        assert not Report.objects.filter(title=title).exists()
+
+    def test_create_report_published_at_uses_ethiopia_today(self):
+        # 2025-12-31 22:00 UTC is already 2026-01-01 01:00 in Addis Ababa
+        self.force_login(self.user)
+        now = datetime.datetime(2025, 12, 31, 22, tzinfo=datetime.UTC)
+        with patch("django.utils.timezone.now", return_value=now):
+            resp = self._create_report("Addis New Year", publishedAt="2026-01-01")
+            assert resp["ok"] is True, resp["errors"]
+            resp = self._create_report("Addis Day After", publishedAt="2026-01-02")
+            assert resp["ok"] is False
+            assert self.FUTURE_DATE_ERROR in str(resp["errors"])
+
+    def test_update_report_published_at_cannot_be_in_future(self):
+        self.force_login(self.user)
+        report = ReportFactory.create(
+            uploaded_by=self.user,
+            published_at=datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC),
+        )
+        with patch("django.utils.timezone.now", return_value=self.NOW):
+            content = self.query_check(
+                self.Mutation.UPDATE_REPORT,
+                variables={"id": str(report.pk), "data": {"publishedAt": "2026-06-16"}},
+            )
+        resp = content["data"]["updateReport"]
+        assert resp["ok"] is False
+        assert self.FUTURE_DATE_ERROR in str(resp["errors"])
+        report.refresh_from_db()
+        assert report.published_at == datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
+
+    def test_update_report_keeps_existing_future_published_at(self):
+        self.force_login(self.user)
+        future = datetime.datetime(2027, 1, 1, tzinfo=datetime.UTC)
+        report = ReportFactory.create(uploaded_by=self.user, published_at=future)
+        with patch("django.utils.timezone.now", return_value=self.NOW):
+            for title, data in (
+                ("Same Published At", {"publishedAt": future.isoformat()}),
+                ("Published At Omitted", {}),
+            ):
+                with self.subTest(title=title):
+                    content = self.query_check(
+                        self.Mutation.UPDATE_REPORT,
+                        variables={"id": str(report.pk), "data": {"title": title, **data}},
+                    )
+                    resp = content["data"]["updateReport"]
+                    assert resp["ok"] is True, resp["errors"]
+                    report.refresh_from_db()
+                    assert report.title == title
+                    assert report.published_at == future
 
     # ------------------------------------------------------------------
     # deleteReport

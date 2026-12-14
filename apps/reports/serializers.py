@@ -1,7 +1,10 @@
+import datetime
 import typing
+import zoneinfo
 
 from django.core.files import File
 from django.core.validators import FileExtensionValidator
+from django.utils import timezone
 from rest_framework import serializers
 
 from utils.region_scope import RegionScopedSerializerMixin
@@ -15,6 +18,9 @@ validate_file_extension = FileExtensionValidator(
     allowed_extensions=ALLOWED_FILE_EXTENSIONS,
     message="Unsupported file type. Allowed file types are: %(allowed_extensions)s.",
 )
+
+# Published dates are entered by ERCS staff, so "today" is the Ethiopian calendar day
+ETHIOPIA_TZ = zoneinfo.ZoneInfo("Africa/Addis_Ababa")
 
 
 class LinkSerializer(serializers.ModelSerializer):
@@ -68,6 +74,14 @@ class ReportSerializer(RegionScopedSerializerMixin, serializers.ModelSerializer)
     def validate_owner(self, value: str | None) -> str | None:
         if self.instance and self.instance.owner and value != self.instance.owner:
             raise serializers.ValidationError("Owner can't be changed after creation.")
+        return value
+
+    def validate_published_at(self, value: datetime.datetime | None) -> datetime.datetime | None:
+        # Leave existing (legacy) future-dated rows editable as long as the date isn't touched
+        if value is None or (self.instance and self.instance.published_at == value):
+            return value
+        if timezone.localdate(value, ETHIOPIA_TZ) > timezone.localdate(timezone=ETHIOPIA_TZ):
+            raise serializers.ValidationError("Published date cannot be in the future.")
         return value
 
     @typing.override
