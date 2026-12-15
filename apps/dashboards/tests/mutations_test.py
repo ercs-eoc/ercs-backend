@@ -134,14 +134,14 @@ class TestExternalDashboardMutations(TestCase):
                 "data": {
                     "title": "Operations KPIs",
                     "url": "https://app.powerbi.com/embed/ops",
-                    "page": ExternalDashboard.Page.OPERATIONS.name,
+                    "page": ExternalDashboard.Page.EMERGENCY_ALERTS.name,
                 },
             },
         )
         resp = content["data"]["createExternalDashboard"]
         assert resp["ok"] is True
         assert resp["result"]["title"] == "Operations KPIs"
-        assert resp["result"]["page"] == ExternalDashboard.Page.OPERATIONS.name
+        assert resp["result"]["page"] == ExternalDashboard.Page.EMERGENCY_ALERTS.name
         assert resp["result"]["capacityAndResourceId"] is None
 
     def test_create_dashboard_linked_to_capacity(self):
@@ -169,7 +169,7 @@ class TestExternalDashboardMutations(TestCase):
                 "data": {
                     "title": "Explicit order",
                     "url": "https://app.powerbi.com/embed/explicit",
-                    "page": ExternalDashboard.Page.OPERATIONS.name,
+                    "page": ExternalDashboard.Page.EMERGENCY_ALERTS.name,
                     "order": 42,
                 },
             },
@@ -213,7 +213,7 @@ class TestExternalDashboardMutations(TestCase):
                 "data": {
                     "title": "Bad Link",
                     "url": "https://app.powerbi.com/embed/bad",
-                    "page": ExternalDashboard.Page.OPERATIONS.name,
+                    "page": ExternalDashboard.Page.EMERGENCY_ALERTS.name,
                     "capacityAndResource": str(self.capacity.pk),
                 },
             },
@@ -242,7 +242,7 @@ class TestExternalDashboardMutations(TestCase):
     def test_update_dashboard_wrong_page_for_capacity(self):
         self.force_login(self.staff)
         db = ExternalDashboardFactory.create(
-            page=ExternalDashboard.Page.OPERATIONS,
+            page=ExternalDashboard.Page.EMERGENCY_ALERTS,
             created_by=self.staff,
         )
         content = self.query_check(
@@ -264,7 +264,7 @@ class TestExternalDashboardMutations(TestCase):
                 "data": {
                     "title": "Inactive Home Dashboard",
                     "url": "https://app.powerbi.com/embed/inactive",
-                    "page": ExternalDashboard.Page.OPERATIONS.name,
+                    "page": ExternalDashboard.Page.EMERGENCY_ALERTS.name,
                     "showOnHome": True,
                     "isActive": False,
                 },
@@ -293,7 +293,7 @@ class TestExternalDashboardMutations(TestCase):
                 "data": {
                     "title": "Blocked",
                     "url": "https://example.com",
-                    "page": ExternalDashboard.Page.OPERATIONS.name,
+                    "page": ExternalDashboard.Page.EMERGENCY_ALERTS.name,
                 },
             },
         )
@@ -374,7 +374,7 @@ class TestExternalDashboardMutations(TestCase):
     def test_bulk_update_dashboard_order(self):
         self.force_login(self.staff)
         first, second, third = (
-            ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=order) for order in (1, 2, 3)
+            ExternalDashboardFactory.create(page=ExternalDashboard.Page.EMERGENCY_ALERTS, order=order) for order in (1, 2, 3)
         )
         content = self.query_check(
             self.Mutation.BULK_UPDATE_ORDER,
@@ -399,8 +399,8 @@ class TestExternalDashboardMutations(TestCase):
     def test_bulk_update_dashboard_order_partial_subset(self):
         """Dashboards left out of the payload keep their existing order."""
         self.force_login(self.staff)
-        target = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=1)
-        untouched = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=7)
+        target = ExternalDashboardFactory.create(page=ExternalDashboard.Page.EMERGENCY_ALERTS, order=1)
+        untouched = ExternalDashboardFactory.create(page=ExternalDashboard.Page.EMERGENCY_ALERTS, order=7)
         content = self.query_check(
             self.Mutation.BULK_UPDATE_ORDER,
             variables={"data": [{"id": str(target.pk), "order": 4}]},
@@ -416,30 +416,30 @@ class TestExternalDashboardMutations(TestCase):
 
     def test_bulk_update_dashboard_order_result_sorted_across_pages(self):
         self.force_login(self.staff)
-        operations = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=9)
-        project_mapping = ExternalDashboardFactory.create(page=ExternalDashboard.Page.PROJECT_MAPPING, order=1)
+        project_mapping = ExternalDashboardFactory.create(page=ExternalDashboard.Page.PROJECT_MAPPING, order=9)
+        emergency_alerts = ExternalDashboardFactory.create(page=ExternalDashboard.Page.EMERGENCY_ALERTS, order=1)
         content = self.query_check(
             self.Mutation.BULK_UPDATE_ORDER,
             variables={
                 "data": [
-                    {"id": str(operations.pk), "order": 2},
-                    {"id": str(project_mapping.pk), "order": 1},
+                    {"id": str(project_mapping.pk), "order": 2},
+                    {"id": str(emergency_alerts.pk), "order": 1},
                 ],
             },
         )
         resp = content["data"]["bulkUpdateExternalDashboards"]
         assert resp["ok"] is True
-        # OPERATIONS (20) sorts before PROJECT_MAPPING (30) regardless of order value
+        # PROJECT_MAPPING (30) sorts before EMERGENCY_ALERTS (50) regardless of order value
         assert [item["page"] for item in resp["result"]] == [
-            ExternalDashboard.Page.OPERATIONS.name,
             ExternalDashboard.Page.PROJECT_MAPPING.name,
+            ExternalDashboard.Page.EMERGENCY_ALERTS.name,
         ]
-        assert [item["id"] for item in resp["result"]] == [str(operations.pk), str(project_mapping.pk)]
+        assert [item["id"] for item in resp["result"]] == [str(project_mapping.pk), str(emergency_alerts.pk)]
 
     def test_bulk_update_dashboard_order_unknown_id(self):
         """An id that does not exist fails the whole batch and writes nothing."""
         self.force_login(self.staff)
-        dashboard = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=1)
+        dashboard = ExternalDashboardFactory.create(page=ExternalDashboard.Page.EMERGENCY_ALERTS, order=1)
         missing_id = str(uuid.uuid4())
         content = self.query_check(
             self.Mutation.BULK_UPDATE_ORDER,
@@ -471,7 +471,7 @@ class TestExternalDashboardMutations(TestCase):
     def test_bulk_update_dashboard_order_duplicate_ids(self):
         """Current behaviour: duplicate ids collapse silently and the last order wins."""
         self.force_login(self.staff)
-        dashboard = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=1)
+        dashboard = ExternalDashboardFactory.create(page=ExternalDashboard.Page.EMERGENCY_ALERTS, order=1)
         content = self.query_check(
             self.Mutation.BULK_UPDATE_ORDER,
             variables={
@@ -491,7 +491,7 @@ class TestExternalDashboardMutations(TestCase):
     def test_bulk_update_dashboard_order_unparsable_id(self):
         """An id that is not a valid UUID comes back as an OperationInfo payload, not a reorder."""
         self.force_login(self.staff)
-        dashboard = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=1)
+        dashboard = ExternalDashboardFactory.create(page=ExternalDashboard.Page.EMERGENCY_ALERTS, order=1)
         content = self.query_check(
             self.Mutation.BULK_UPDATE_ORDER_OPERATION_INFO,
             variables={
@@ -510,7 +510,7 @@ class TestExternalDashboardMutations(TestCase):
     def test_bulk_update_dashboard_order_negative_order(self):
         """Current behaviour: `order` is not validated, so a negative value hits the db constraint."""
         self.force_login(self.staff)
-        dashboard = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=1)
+        dashboard = ExternalDashboardFactory.create(page=ExternalDashboard.Page.EMERGENCY_ALERTS, order=1)
         content = self.query_check(
             self.Mutation.BULK_UPDATE_ORDER,
             assert_errors=True,
@@ -520,7 +520,7 @@ class TestExternalDashboardMutations(TestCase):
 
     def test_viewer_cannot_bulk_update_dashboard_order(self):
         self.force_login(self.viewer)
-        dashboard = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=1)
+        dashboard = ExternalDashboardFactory.create(page=ExternalDashboard.Page.EMERGENCY_ALERTS, order=1)
         content = self.query_check(
             self.Mutation.BULK_UPDATE_ORDER,
             variables={"data": [{"id": str(dashboard.pk), "order": 2}]},
@@ -532,7 +532,7 @@ class TestExternalDashboardMutations(TestCase):
 
     def test_anonymous_cannot_bulk_update_dashboard_order(self):
         self.logout()
-        dashboard = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=1)
+        dashboard = ExternalDashboardFactory.create(page=ExternalDashboard.Page.EMERGENCY_ALERTS, order=1)
         content = self.query_check(
             self.Mutation.BULK_UPDATE_ORDER,
             variables={"data": [{"id": str(dashboard.pk), "order": 2}]},
@@ -1006,14 +1006,14 @@ class TestExternalDashboardRegionScope(TestCase):
         assert ExternalDashboard.objects.get(pk=resp["result"]["id"]).order == 61
 
     def test_create_dashboard_without_entry_gets_auto_order_per_page_and_region(self):
-        ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, region=self.own_region, order=2)
+        ExternalDashboardFactory.create(page=ExternalDashboard.Page.EMERGENCY_ALERTS, region=self.own_region, order=2)
         ExternalDashboardFactory.create(page=ExternalDashboard.Page.PROJECT_MAPPING, region=self.own_region, order=30)
-        ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, region=self.other_region, order=40)
-        resp = self._create_dashboard(page=ExternalDashboard.Page.OPERATIONS.name)
+        ExternalDashboardFactory.create(page=ExternalDashboard.Page.EMERGENCY_ALERTS, region=self.other_region, order=40)
+        resp = self._create_dashboard(page=ExternalDashboard.Page.EMERGENCY_ALERTS.name)
         assert resp["ok"] is True, resp
         assert ExternalDashboard.objects.get(pk=resp["result"]["id"]).order == 3
 
-        resp = self._create_dashboard(page=ExternalDashboard.Page.EMERGENCY_ALERTS.name)
+        resp = self._create_dashboard(page=ExternalDashboard.Page.DISASTER_RESPONSE.name)
         assert ExternalDashboard.objects.get(pk=resp["result"]["id"]).order == 1
 
     def test_cannot_change_dashboard_order(self):

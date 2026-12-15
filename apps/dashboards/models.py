@@ -12,7 +12,6 @@ if typing.TYPE_CHECKING:
 class DashboardPage(models.IntegerChoices):
     """Site pages where an external dashboard can be embedded."""
 
-    OPERATIONS = 20, "Operations"
     PROJECT_MAPPING = 30, "Project Mapping"
     CAPACITY_RESOURCES = 40, "Capacity & Resources"
     EMERGENCY_ALERTS = 50, "Emergency Alerts"

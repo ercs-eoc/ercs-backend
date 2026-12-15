@@ -251,7 +251,6 @@ union CreateUserPayload = UserTypeMutationResponseType | OperationInfo
 scalar CustomErrorType
 
 enum DashboardPage {
-  OPERATIONS
   PROJECT_MAPPING
   CAPACITY_RESOURCES
   EMERGENCY_ALERTS

@@ -37,8 +37,8 @@ class TestExternalDashboardQueries(TestCase):
         super().setUpClass()
         cls.user = UserFactory.create()
         cls.project_mapping_db = ExternalDashboardFactory.create(page=ExternalDashboard.Page.PROJECT_MAPPING, order=0)
-        cls.ops_db = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=0)
-        cls.inactive = ExternalDashboardFactory.create(is_active=False, page=ExternalDashboard.Page.OPERATIONS)
+        cls.ops_db = ExternalDashboardFactory.create(page=ExternalDashboard.Page.EMERGENCY_ALERTS, order=0)
+        cls.inactive = ExternalDashboardFactory.create(is_active=False, page=ExternalDashboard.Page.EMERGENCY_ALERTS)
 
     @typing.override
     def setUp(self):
