@@ -5,6 +5,7 @@ from django.contrib.postgres.indexes import GinIndex
 from django.contrib.postgres.search import SearchVector, SearchVectorField
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.functions import Lower
 from django_choices_field import IntegerChoicesField
 from django_stubs_ext.db.models.manager import RelatedManager
 from pgvector.django import HnswIndex, VectorField
@@ -65,6 +66,13 @@ class ThematicArea(BaseModel):
         verbose_name = "Thematic Area"
         verbose_name_plural = "Thematic Areas"
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                Lower("name"),
+                name="thematicarea_name_ci_unique",
+                violation_error_message="A category with this name already exists.",
+            ),
+        ]
 
     @typing.override
     def __str__(self) -> str:

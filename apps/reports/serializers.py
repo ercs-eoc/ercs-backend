@@ -8,7 +8,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from utils.region_scope import RegionScopedSerializerMixin
-from utils.validators import validate_image_size, validate_report_file_size
+from utils.validators import validate_image_size, validate_report_file_size, validate_unique_name_iexact
 
 from .models import Link, Report, ReportContentType, ReportVisibility, ThematicArea
 
@@ -33,6 +33,9 @@ class ThematicAreaSerializer(serializers.ModelSerializer):
     class Meta:
         model = ThematicArea
         fields = ["name"]
+
+    def validate_name(self, value: str) -> str:
+        return validate_unique_name_iexact(self, value, "category")
 
 
 class ReportSerializer(RegionScopedSerializerMixin, serializers.ModelSerializer):

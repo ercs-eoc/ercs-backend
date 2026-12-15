@@ -1,6 +1,7 @@
 import typing
 
 from django.db import models
+from django.db.models.functions import Lower
 from django_choices_field import IntegerChoicesField
 
 from apps.common.models import BaseModel
@@ -16,6 +17,13 @@ class PmerCategory(BaseModel):
         verbose_name = "PMER Category"
         verbose_name_plural = "PMER Categories"
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                Lower("name"),
+                name="pmercategory_name_ci_unique",
+                violation_error_message="A PMER category with this name already exists.",
+            ),
+        ]
 
     @typing.override
     def __str__(self) -> str:
@@ -31,6 +39,13 @@ class PmerDocumentType(BaseModel):
         verbose_name = "PMER Document Type"
         verbose_name_plural = "PMER Document Types"
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                Lower("name"),
+                name="pmerdocumenttype_name_ci_unique",
+                violation_error_message="A PMER document type with this name already exists.",
+            ),
+        ]
 
     @typing.override
     def __str__(self) -> str:

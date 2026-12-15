@@ -474,6 +474,23 @@ class TestPmerLookupMutations(TestCase):
             assert resp["ok"] is False, resp
             assert model.objects.filter(name="Duplicate").count() == 1
 
+    def test_name_must_be_unique_ignoring_case(self):
+        self.force_login(self.staff)
+        for name, input_type, model, factory in self.LOOKUPS:
+            existing = factory.create(name="Health")
+            content = self.query_check(self.create_mutation(name, input_type), variables={"data": {"name": "health"}})
+            resp = content["data"][f"create{name}"]
+            assert resp["ok"] is False, resp
+            assert "already exists" in str(resp["errors"])
+            assert model.objects.filter(name__iexact="health").count() == 1
+
+            # Changing only the case of its own name is allowed
+            content = self.query_check(
+                self.update_mutation(name, input_type),
+                variables={"id": str(existing.pk), "data": {"name": "HEALTH"}},
+            )
+            assert content["data"][f"update{name}"]["ok"] is True, content
+
     def test_viewer_cannot_create(self):
         self.force_login(self.viewer)
         for name, input_type, model, _ in self.LOOKUPS:

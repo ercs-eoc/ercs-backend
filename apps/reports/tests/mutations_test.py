@@ -64,6 +64,22 @@ class TestReportMutations(TestCase):
             }
         """
 
+        CREATE_THEMATIC_AREA = """
+            mutation CreateThematicArea($data: ThematicAreaInput!) {
+                createThematicArea(data: $data) {
+                    ... on ThematicAreaTypeMutationResponseType { ok errors }
+                }
+            }
+        """
+
+        UPDATE_THEMATIC_AREA = """
+            mutation UpdateThematicArea($id: ID!, $data: ThematicAreaInput!) {
+                updateThematicArea(id: $id, data: $data) {
+                    ... on ThematicAreaTypeMutationResponseType { ok errors }
+                }
+            }
+        """
+
         DELETE_THEMATIC_AREA = """
             mutation DeleteThematicArea($id: ID!) {
                 deleteThematicArea(id: $id) {
@@ -507,6 +523,22 @@ class TestReportMutations(TestCase):
         )
         self.assert_permission_denied(content, "deleteLink")
         assert Link.objects.filter(pk=link.pk).exists()
+
+    def test_thematic_area_name_must_be_unique_ignoring_case(self):
+        self.force_login(self.staff)
+        existing = ThematicAreaFactory.create(name="Health")
+        content = self.query_check(self.Mutation.CREATE_THEMATIC_AREA, variables={"data": {"name": "health"}})
+        resp = content["data"]["createThematicArea"]
+        assert resp["ok"] is False, resp
+        assert "already exists" in str(resp["errors"])
+        assert ThematicArea.objects.filter(name__iexact="health").count() == 1
+
+        # Changing only the case of its own name is allowed
+        content = self.query_check(
+            self.Mutation.UPDATE_THEMATIC_AREA,
+            variables={"id": self.gID(existing.pk), "data": {"name": "HEALTH"}},
+        )
+        assert content["data"]["updateThematicArea"]["ok"] is True, content
 
     def test_staff_can_delete_unused_thematic_area(self):
         self.force_login(self.staff)
