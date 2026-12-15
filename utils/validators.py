@@ -19,7 +19,7 @@ def validate_report_file_size[F: File | None](value: F) -> F:
 
 def validate_unique_name_iexact(serializer: serializers.ModelSerializer, value: str, label: str) -> str:
     """Reject `value` if another row of the serializer's model has the same name ignoring case."""
-    queryset = serializer.Meta.model.objects.filter(name__iexact=value)
+    queryset = serializer.Meta.model.objects.filter(name__iexact=value)  # type: ignore[reportAttributeAccessIssue]
     if serializer.instance is not None:
         queryset = queryset.exclude(pk=serializer.instance.pk)
     if queryset.exists():
