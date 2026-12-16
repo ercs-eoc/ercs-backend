@@ -16,12 +16,10 @@ class TeamMemberType:
     position: strawberry.auto
     email: strawberry.auto
     phone_number: strawberry.auto
-    sex: TeamMemberSex | None
+    sex: TeamMemberSex
 
     @strawberry.field
-    def sex_display(self) -> str | None:
-        if self.sex is None:
-            return None
+    def sex_display(self) -> str:
         return self.get_sex_display()  # type: ignore[reportAttributeAccessIssue]
 
     @strawberry.field

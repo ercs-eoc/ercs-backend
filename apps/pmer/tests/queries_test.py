@@ -312,21 +312,57 @@ class TestPmerReportQueries(TestCase):
         content = self.query_check(self.Query.PMER_REPORTS, variables={"pagination": {"limit": 50, "offset": 0}})
         return {r["title"] for r in content["data"]["pmerReports"]["results"]}
 
-    def test_anonymous_and_view_only_roles_see_only_public_reports(self):
-        public = PmerReport.objects.filter(visibility=PmerReport.Visibility.PUBLIC)
-        all_public = set(public.values_list("title", flat=True))
-        tigray_public = set(public.filter(region=self.tigray).values_list("title", flat=True))
+    def test_anonymous_and_hq_user_see_only_public_reports(self):
+        PmerReportFactory.create(title="National Private", region=None, visibility=PmerReport.Visibility.PRIVATE)
+        all_public = set(
+            PmerReport.objects.filter(visibility=PmerReport.Visibility.PUBLIC).values_list("title", flat=True),
+        )
         with self.subTest(role="anonymous"):
             self.logout()
             assert self._titles() == all_public
         with self.subTest(role=User.Role.HQ_USER):
+            # HQ User is national scope but may not read private PMER reports.
             self.force_login(UserFactory.create(role=User.Role.HQ_USER))
             assert self._titles() == all_public
-        with self.subTest(role=User.Role.REGIONAL_USER):
-            # Signed-in regional roles see only their own region, public included.
+
+    def test_national_private_readers_see_private_reports_from_all_regions(self):
+        PmerReportFactory.create(title="Afar Private", region=self.afar, visibility=PmerReport.Visibility.PRIVATE)
+        PmerReportFactory.create(title="National Private", region=None, visibility=PmerReport.Visibility.PRIVATE)
+        all_titles = set(PmerReport.objects.values_list("title", flat=True))
+        for role in (User.Role.SUPER_ADMIN, User.Role.PMER_USER):
+            with self.subTest(role=role):
+                self.force_login(UserFactory.create(role=role))
+                assert self._titles() == all_titles
+                assert {"WASH Monitoring Q1", "Afar Private", "National Private"} <= all_titles
+
+    def test_regional_user_sees_private_reports_only_in_own_region(self):
+        PmerReportFactory.create(title="National Private", region=None, visibility=PmerReport.Visibility.PRIVATE)
+        with self.subTest(region="own"):
             self.force_login(UserFactory.create(role=User.Role.REGIONAL_USER, region=self.tigray))
-            assert self._titles() == tigray_public
-            assert "WASH Monitoring Q1" not in self._titles()
+            assert self._titles() == {"WASH Monitoring Q1"}
+        with self.subTest(region="other"):
+            self.force_login(UserFactory.create(role=User.Role.REGIONAL_USER, region=self.afar))
+            assert self._titles() == {"Annual Preparedness Review"}
+
+    def test_private_report_detail_follows_region_for_regional_roles(self):
+        for role in (User.Role.REGIONAL_ADMIN, User.Role.REGIONAL_USER):
+            with self.subTest(role=role, region="own"):
+                self.force_login(UserFactory.create(role=role, region=self.tigray))
+                content = self.query_check(self.Query.PMER_REPORT, variables={"id": str(self.wash_report.pk)})
+                assert content["data"]["pmerReport"]["title"] == "WASH Monitoring Q1"
+            with self.subTest(role=role, region="other"):
+                self.force_login(UserFactory.create(role=role, region=self.afar))
+                content = self.query_check(
+                    self.Query.PMER_REPORT,
+                    assert_errors=True,
+                    variables={"id": str(self.wash_report.pk)},
+                )
+                assert content["data"] is None
+
+    def test_private_report_detail_hidden_from_hq_user(self):
+        self.force_login(UserFactory.create(role=User.Role.HQ_USER))
+        content = self.query_check(self.Query.PMER_REPORT, assert_errors=True, variables={"id": str(self.wash_report.pk)})
+        assert content["data"] is None
 
     def test_private_report_detail_hidden_outside_pmer_roles(self):
         self.logout()

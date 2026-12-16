@@ -1,11 +1,14 @@
+import datetime
 import typing
+import zoneinfo
 
 from django.core.files import File
 from django.core.validators import FileExtensionValidator
+from django.utils import timezone
 from rest_framework import serializers
 
 from utils.region_scope import RegionScopedSerializerMixin
-from utils.validators import validate_image_size, validate_report_file_size
+from utils.validators import validate_image_size, validate_report_file_size, validate_unique_name_iexact
 
 from .models import Link, Report, ReportContentType, ReportVisibility, ThematicArea
 
@@ -15,6 +18,9 @@ validate_file_extension = FileExtensionValidator(
     allowed_extensions=ALLOWED_FILE_EXTENSIONS,
     message="Unsupported file type. Allowed file types are: %(allowed_extensions)s.",
 )
+
+# Published dates are entered by ERCS staff, so "today" is the Ethiopian calendar day
+ETHIOPIA_TZ = zoneinfo.ZoneInfo("Africa/Addis_Ababa")
 
 
 class LinkSerializer(serializers.ModelSerializer):
@@ -27,6 +33,9 @@ class ThematicAreaSerializer(serializers.ModelSerializer):
     class Meta:
         model = ThematicArea
         fields = ["name"]
+
+    def validate_name(self, value: str) -> str:
+        return validate_unique_name_iexact(self, value, "category")
 
 
 class ReportSerializer(RegionScopedSerializerMixin, serializers.ModelSerializer):
@@ -65,6 +74,19 @@ class ReportSerializer(RegionScopedSerializerMixin, serializers.ModelSerializer)
             raise serializers.ValidationError("Cannot change visibility from PRIVATE to PUBLIC.")
         return value
 
+    def validate_owner(self, value: str | None) -> str | None:
+        if self.instance and self.instance.owner and value != self.instance.owner:
+            raise serializers.ValidationError("Owner can't be changed after creation.")
+        return value
+
+    def validate_published_at(self, value: datetime.datetime | None) -> datetime.datetime | None:
+        # Leave existing (legacy) future-dated rows editable as long as the date isn't touched
+        if value is None or (self.instance and self.instance.published_at == value):
+            return value
+        if timezone.localdate(value, ETHIOPIA_TZ) > timezone.localdate(timezone=ETHIOPIA_TZ):
+            raise serializers.ValidationError("Published date cannot be in the future.")
+        return value
+
     @typing.override
     def validate(self, attrs: dict) -> dict:
         content_type = attrs.get("content_type", getattr(self.instance, "content_type", None))
@@ -89,4 +111,6 @@ class ReportSerializer(RegionScopedSerializerMixin, serializers.ModelSerializer)
         request = self.context.get("request")
         if request and hasattr(request, "user") and request.user.is_authenticated:
             validated_data.setdefault("uploaded_by", request.user)
+            if not (validated_data.get("owner") or "").strip():
+                validated_data["owner"] = request.user.full_name or request.user.email
         return super().create(validated_data)

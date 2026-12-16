@@ -139,6 +139,8 @@ union BulkCreateGalleryImagesPayload = GalleryImageTypeListMutationResponseType 
 
 union BulkCreateTeamMembersPayload = TeamMemberTypeListMutationResponseType | OperationInfo
 
+union BulkUpdateCapacityAndResourcesPayload = CapacityAndResourceTypeListMutationResponseType | OperationInfo
+
 union BulkUpdateExternalDashboardsPayload = ExternalDashboardTypeListMutationResponseType | OperationInfo
 
 """A Capacity & Resources entry that groups multiple ExternalDashboards."""
@@ -147,7 +149,6 @@ input CapacityAndResourceCreateInput {
   description: String
   region: ID
   isActive: Boolean
-  order: Int!
 }
 
 """A Capacity & Resources entry that groups multiple ExternalDashboards."""
@@ -168,6 +169,11 @@ input CapacityAndResourceOrder @oneOf {
   title: Ordering
 }
 
+input CapacityAndResourceOrderInput {
+  id: ID!
+  order: Int!
+}
+
 """A Capacity & Resources entry that groups multiple ExternalDashboards."""
 type CapacityAndResourceType {
   id: ID!
@@ -181,6 +187,12 @@ type CapacityAndResourceType {
   createdAt: DateTime!
   updatedAt: DateTime!
   dashboardsCount: Int!
+}
+
+type CapacityAndResourceTypeListMutationResponseType {
+  ok: Boolean!
+  errors: CustomErrorType
+  result: [CapacityAndResourceType!]
 }
 
 type CapacityAndResourceTypeMutationResponseType {
@@ -204,7 +216,6 @@ input CapacityAndResourceUpdateInput {
   title: String
   description: String
   isActive: Boolean
-  order: Int
   region: ID
 }
 
@@ -240,8 +251,6 @@ union CreateUserPayload = UserTypeMutationResponseType | OperationInfo
 scalar CustomErrorType
 
 enum DashboardPage {
-  HOME
-  OPERATIONS
   PROJECT_MAPPING
   CAPACITY_RESOURCES
   EMERGENCY_ALERTS
@@ -392,7 +401,7 @@ input ExternalDashboardCreateInput {
   region: ID
   capacityAndResource: ID
   showOnHome: Boolean! = false
-  order: Int! = 0
+  order: Int
   isActive: Boolean! = true
 }
 
@@ -1035,6 +1044,7 @@ type Mutation {
   createCapacityAndResource(data: CapacityAndResourceCreateInput!): CreateCapacityAndResourcePayload!
   updateCapacityAndResource(id: ID!, data: CapacityAndResourceUpdateInput!): UpdateCapacityAndResourcePayload!
   bulkUpdateExternalDashboards(data: [ExternalDashboardOrderInput!]!): BulkUpdateExternalDashboardsPayload!
+  bulkUpdateCapacityAndResources(data: [CapacityAndResourceOrderInput!]!): BulkUpdateCapacityAndResourcesPayload!
   addDashboardToHome(id: ID!): AddDashboardToHomePayload!
   removeDashboardFromHome(id: ID!): RemoveDashboardFromHomePayload!
   deleteExternalDashboard(id: ID!): DeleteMutationResponseType!
@@ -1694,7 +1704,7 @@ input TeamMemberCreateInput {
   position: String!
   email: String
   phoneNumber: String
-  sex: TeamMemberSex
+  sex: TeamMemberSex!
   region: ID!
   woreda: ID
   training: String
@@ -1736,13 +1746,13 @@ type TeamMemberType {
   position: String!
   email: String
   phoneNumber: String
-  sex: TeamMemberSex
+  sex: TeamMemberSex!
   training: String
   fieldOfStudy: String
   order: Int!
   createdAt: DateTime!
   updatedAt: DateTime!
-  sexDisplay: String
+  sexDisplay: String!
   region: ID
   woreda: ID
 }

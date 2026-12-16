@@ -5,7 +5,7 @@ from django.core.validators import FileExtensionValidator
 from rest_framework import serializers
 
 from utils.region_scope import RegionScopedSerializerMixin
-from utils.validators import validate_report_file_size
+from utils.validators import validate_report_file_size, validate_unique_name_iexact
 
 from .models import PmerCategory, PmerDocumentType, PmerReport
 
@@ -22,11 +22,17 @@ class PmerCategorySerializer(serializers.ModelSerializer):
         model = PmerCategory
         fields = ["name"]
 
+    def validate_name(self, value: str) -> str:
+        return validate_unique_name_iexact(self, value, "PMER category")
+
 
 class PmerDocumentTypeSerializer(serializers.ModelSerializer):
     class Meta:
         model = PmerDocumentType
         fields = ["name"]
+
+    def validate_name(self, value: str) -> str:
+        return validate_unique_name_iexact(self, value, "PMER document type")
 
 
 class PmerReportSerializer(RegionScopedSerializerMixin, serializers.ModelSerializer):

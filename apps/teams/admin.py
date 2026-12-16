@@ -6,7 +6,7 @@ from .models import Team, TeamMember
 class TeamMemberInline(admin.TabularInline):
     model = TeamMember
     extra = 0
-    fields = ["name", "position", "email", "phone_number", "order"]
+    fields = ["name", "position", "email", "phone_number", "sex", "region", "order"]
     ordering = ["order"]
 
 

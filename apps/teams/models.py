@@ -48,7 +48,7 @@ class TeamMember(BaseModel):
     position = models.CharField[str, str](max_length=255)
     email = models.EmailField[str | None, str | None](null=True, blank=True)
     phone_number = models.CharField[str | None, str | None](max_length=50, null=True, blank=True)
-    sex: int = IntegerChoicesField(choices_enum=TeamMemberSex, null=True, blank=True)  # type: ignore[reportAssignmentType]
+    sex: int = IntegerChoicesField(choices_enum=TeamMemberSex)  # type: ignore[reportAssignmentType]
     region = models.ForeignKey(
         "geo.AdminArea",
         on_delete=models.PROTECT,

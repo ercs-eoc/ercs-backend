@@ -86,9 +86,8 @@ class IsAdmin(_RolePermission):
     Both roles have full CRUD on the Portal + CMS (Regional Admin is further
     limited to their own region by row-level filtering in ``get_queryset``).
     Used for content mutations outside the PMER section (except Gallery,
-    which has no region and is Super Admin only), for Teams
-    and Gallery queries (which view-only roles are excluded from), and for
-    user management (Regional Admin only manages regional users in their own
+    which has no region and is Super Admin only), for Teams queries (which
+    view-only roles are excluded from), and for user management (Regional Admin only manages regional users in their own
     region, enforced in the users queries/serializer).
     """
 
@@ -111,10 +110,10 @@ class IsPmerSection(_RolePermission):
 class IsPortalUser(_RolePermission):
     """Any role that may access the EOC Portal (queries).
 
-    PMER User is excluded — their system column is "EOC CMS only".
-    HQ User, Regional User, Super Admin, and Regional Admin can all read
-    portal data (HQ/Regional Users are view-only; Teams & Gallery are
-    separately gated to IsAdmin).
+    Every role may read portal data (HQ/Regional/PMER Users are view-only on
+    the Portal; Teams is separately gated to IsAdmin, and private records use
+    per-type role sets such as ``report_private_read_roles``). Gallery is
+    readable by every role (no region or visibility split).
     """
 
     allowed_roles: typing.ClassVar[tuple[UserRole, ...]] = UserRole.portal_roles()
@@ -174,7 +173,7 @@ class IsAdminDelete(DeleteMutationPermissionMixin, IsAdmin): ...
 class IsPmerSectionMutation(MutationPermissionMixin, IsPmerSection): ...
 
 
-# Portal read access (excludes PMER User)
+# Portal read access
 class IsPortalUserQuery(IsPortalUser):
     """Query-side portal access check; denial becomes a top-level GraphQL error."""
 

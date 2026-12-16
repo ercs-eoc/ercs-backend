@@ -9,7 +9,7 @@ from .models import CapacityAndResource, ExternalDashboard
 class ExternalDashboardFactory(DjangoModelFactory[ExternalDashboard]):
     title = Sequence(lambda n: f"Dashboard {n}")
     url = Sequence(lambda n: f"https://app.powerbi.com/embed/{n}")
-    page = ExternalDashboard.Page.HOME
+    page = ExternalDashboard.Page.EMERGENCY_ALERTS
     order = Sequence(lambda n: n)
     is_active = True
     created_by = SubFactory(UserFactory)

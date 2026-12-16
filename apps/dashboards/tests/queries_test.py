@@ -3,7 +3,9 @@ import typing
 
 from apps.dashboards.factories import CapacityAndResourceFactory, ExternalDashboardFactory
 from apps.dashboards.models import ExternalDashboard
+from apps.geo.factories import RegionFactory
 from apps.users.factories import UserFactory
+from apps.users.models import User
 from main.tests import TestCase
 
 
@@ -34,9 +36,9 @@ class TestExternalDashboardQueries(TestCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.user = UserFactory.create()
-        cls.home_db = ExternalDashboardFactory.create(page=ExternalDashboard.Page.HOME, order=0)
-        cls.ops_db = ExternalDashboardFactory.create(page=ExternalDashboard.Page.OPERATIONS, order=0)
-        cls.inactive = ExternalDashboardFactory.create(is_active=False, page=ExternalDashboard.Page.OPERATIONS)
+        cls.project_mapping_db = ExternalDashboardFactory.create(page=ExternalDashboard.Page.PROJECT_MAPPING, order=0)
+        cls.ops_db = ExternalDashboardFactory.create(page=ExternalDashboard.Page.EMERGENCY_ALERTS, order=0)
+        cls.inactive = ExternalDashboardFactory.create(is_active=False, page=ExternalDashboard.Page.EMERGENCY_ALERTS)
 
     @typing.override
     def setUp(self):
@@ -65,12 +67,12 @@ class TestExternalDashboardQueries(TestCase):
             self.Query.DASHBOARDS,
             variables={
                 "pagination": {"limit": 10, "offset": 0},
-                "filters": {"page": ExternalDashboard.Page.HOME.name},
+                "filters": {"page": ExternalDashboard.Page.PROJECT_MAPPING.name},
             },
         )
         results = content["data"]["externalDashboards"]["results"]
         assert len(results) == 1
-        assert results[0]["page"] == ExternalDashboard.Page.HOME.name
+        assert results[0]["page"] == ExternalDashboard.Page.PROJECT_MAPPING.name
 
 
 class TestCapacityAndResourceQueries(TestCase):
@@ -176,3 +178,66 @@ class TestCapacityAndResourceQueries(TestCase):
         )
         assert len(content["data"]["capacityAndResources"]["results"]) == 2
         assert content["data"]["capacityAndResources"]["totalCount"] == 3
+
+
+class TestCapacityAndResourceRegionScope(TestCase):
+    """Entries are visible to every admin; the dashboards inside them are region-scoped."""
+
+    class Query:
+        CAPACITY_AND_RESOURCES = """
+            query CapacityAndResources {
+                capacityAndResources(pagination: {limit: 50}, ordering: {order: ASC}) {
+                    totalCount
+                    results {
+                        id
+                        dashboardsCount
+                        dashboards { id }
+                    }
+                }
+            }
+        """
+
+    @typing.override
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.own_region, cls.other_region = RegionFactory.create_batch(2)
+        cls.regional_admin = UserFactory.create(role=User.Role.REGIONAL_ADMIN, region=cls.own_region)
+        cls.super_admin = UserFactory.create(role=User.Role.SUPER_ADMIN)
+
+        cls.national = CapacityAndResourceFactory.create(region=None, order=1)
+        cls.own_entry = CapacityAndResourceFactory.create(region=cls.own_region, order=2)
+        cls.other_entry = CapacityAndResourceFactory.create(region=cls.other_region, order=3)
+
+        cls.own_dashboard = ExternalDashboardFactory.create(
+            page=ExternalDashboard.Page.CAPACITY_RESOURCES,
+            capacity_and_resource=cls.national,
+            region=cls.own_region,
+        )
+        for region in (cls.other_region, None):
+            ExternalDashboardFactory.create(
+                page=ExternalDashboard.Page.CAPACITY_RESOURCES,
+                capacity_and_resource=cls.national,
+                region=region,
+            )
+
+    def _results(self) -> dict[str, dict]:
+        content = self.query_check(self.Query.CAPACITY_AND_RESOURCES)
+        return {item["id"]: item for item in content["data"]["capacityAndResources"]["results"]}
+
+    def test_regional_admin_sees_all_entries(self):
+        self.force_login(self.regional_admin)
+        results = self._results()
+        assert set(results) == {str(self.national.pk), str(self.own_entry.pk), str(self.other_entry.pk)}
+
+    def test_regional_admin_dashboards_scoped_to_own_region(self):
+        self.force_login(self.regional_admin)
+        national = self._results()[str(self.national.pk)]
+        assert national["dashboardsCount"] == 1
+        assert [item["id"] for item in national["dashboards"]] == [str(self.own_dashboard.pk)]
+
+    def test_super_admin_sees_all_dashboards(self):
+        self.force_login(self.super_admin)
+        national = self._results()[str(self.national.pk)]
+        assert national["dashboardsCount"] == 3
+        assert len(national["dashboards"]) == 3

@@ -140,6 +140,16 @@ class TestGalleryMutations(TestCase):
         self.assert_permission_denied(content, "bulkCreateGalleryImages")
         assert not GalleryImage.objects.filter(album=album).exists()
 
+    def test_view_only_roles_cannot_bulk_create_gallery_images(self):
+        # Gallery is readable by every role, but only Super Admin may change it.
+        for role in (User.Role.HQ_USER, User.Role.REGIONAL_USER, User.Role.PMER_USER):
+            with self.subTest(role=role):
+                self.force_login(UserFactory.create(role=role))
+                album = GalleryAlbumFactory.create()
+                content = self._bulk_create_images(album, 1)
+                self.assert_permission_denied(content, "bulkCreateGalleryImages")
+                assert not GalleryImage.objects.filter(album=album).exists()
+
     def test_regional_admin_cannot_delete_gallery_album(self):
         self.force_login(self.regional_admin)
         album = GalleryAlbumFactory.create()

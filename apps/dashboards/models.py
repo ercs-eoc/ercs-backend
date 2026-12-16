@@ -5,12 +5,13 @@ from django_choices_field import IntegerChoicesField
 
 from apps.common.models import BaseModel
 
+if typing.TYPE_CHECKING:
+    import uuid
+
 
 class DashboardPage(models.IntegerChoices):
     """Site pages where an external dashboard can be embedded."""
 
-    HOME = 10, "Home"
-    OPERATIONS = 20, "Operations"
     PROJECT_MAPPING = 30, "Project Mapping"
     CAPACITY_RESOURCES = 40, "Capacity & Resources"
     EMERGENCY_ALERTS = 50, "Emergency Alerts"
@@ -30,8 +31,10 @@ class CapacityAndResource(BaseModel):
         on_delete=models.SET_NULL,
         related_name="capacity_and_resource",
     )
+    if typing.TYPE_CHECKING:
+        region_id: uuid.UUID | None  # set by the region FK
     is_active = models.BooleanField[bool, bool](default=False)
-    order = models.PositiveIntegerField[int, int](unique=True, default=1)
+    order = models.PositiveIntegerField[int, int](default=1)
     created_by = models.ForeignKey(
         "users.User",
         on_delete=models.PROTECT,
@@ -41,7 +44,7 @@ class CapacityAndResource(BaseModel):
     class Meta:  # type: ignore[reportIncompatibleVariableOverride]
         verbose_name = "Capacity And Resource"
         verbose_name_plural = "Capacity And Resources"
-        ordering = ["order"]
+        ordering = ["order", "created_at"]
 
     @typing.override
     def __str__(self) -> str:
@@ -71,6 +74,9 @@ class ExternalDashboard(BaseModel):
         on_delete=models.SET_NULL,
         related_name="dashboards",
     )
+    if typing.TYPE_CHECKING:
+        region_id: uuid.UUID | None  # set by the region FK
+        capacity_and_resource_id: uuid.UUID | None  # set by the capacity_and_resource FK
     show_on_home = models.BooleanField[bool, bool](
         default=False,
         help_text="Surface this dashboard as a quick link on the homepage.",
