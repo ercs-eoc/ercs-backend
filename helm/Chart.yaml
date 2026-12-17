@@ -5,7 +5,7 @@ type: application
 version: 0.1.0-SET-BY-CICD
 appVersion: "1.0.0"
 sources:
-  - https://github.com/toggle-corp/ercs-backend
+  - https://github.com/ercs-eoc/ercs-backend
 
 dependencies:
   - name: banjo-helm

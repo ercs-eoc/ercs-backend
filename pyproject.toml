@@ -1,6 +1,6 @@
 [project]
 name = "ercs-backend"
-version = "0.1.0"
+version = "0.1.0"  # managed by release.sh
 description = "ERCS-EOC Backend"
 requires-python = ">=3.12"
 dependencies = [
