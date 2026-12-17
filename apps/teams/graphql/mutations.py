@@ -2,7 +2,7 @@ import strawberry
 import strawberry_django
 
 from apps.teams.models import Team, TeamMember
-from apps.teams.serializers import TeamMemberSerializer, TeamSerializer
+from apps.teams.serializers import TeamMemberBulkSerializer, TeamMemberSerializer, TeamSerializer
 from main.graphql.context import Info
 from main.graphql.permissions import IsAdminDelete, IsAdminMutation, IsSuperAdminDelete, IsSuperAdminMutation
 from utils.graphql.mutations import ModelMutation, handle_delete_mutation
@@ -78,4 +78,5 @@ class Mutation:
         info: Info,
         data: TeamMemberBulkCreateInput,
     ) -> MutationResponseType[list[TeamMemberType]]:
-        return await ModelMutation(TeamMemberSerializer).handle_bulk_create_mutation(data.members, info)
+        # Rows matching an existing member (same email) update that member.
+        return await ModelMutation(TeamMemberBulkSerializer).handle_bulk_create_mutation(data.members, info)

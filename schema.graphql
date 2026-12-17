@@ -1702,14 +1702,14 @@ input TeamMemberCreateInput {
   team: ID!
   name: String!
   position: String!
-  email: String
+  email: String!
   phoneNumber: String
   sex: TeamMemberSex!
   region: ID!
   woreda: ID
   training: String
   fieldOfStudy: String
-  order: Int! = 0
+  order: Int
 }
 
 """Individual member belonging to a Team."""
@@ -1744,7 +1744,7 @@ type TeamMemberType {
   teamId: ID!
   name: String!
   position: String!
-  email: String
+  email: String!
   phoneNumber: String
   sex: TeamMemberSex!
   training: String

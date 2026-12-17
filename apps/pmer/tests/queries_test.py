@@ -312,24 +312,19 @@ class TestPmerReportQueries(TestCase):
         content = self.query_check(self.Query.PMER_REPORTS, variables={"pagination": {"limit": 50, "offset": 0}})
         return {r["title"] for r in content["data"]["pmerReports"]["results"]}
 
-    def test_anonymous_and_hq_user_see_only_public_reports(self):
+    def test_anonymous_sees_only_public_reports(self):
         PmerReportFactory.create(title="National Private", region=None, visibility=PmerReport.Visibility.PRIVATE)
         all_public = set(
             PmerReport.objects.filter(visibility=PmerReport.Visibility.PUBLIC).values_list("title", flat=True),
         )
-        with self.subTest(role="anonymous"):
-            self.logout()
-            assert self._titles() == all_public
-        with self.subTest(role=User.Role.HQ_USER):
-            # HQ User is national scope but may not read private PMER reports.
-            self.force_login(UserFactory.create(role=User.Role.HQ_USER))
-            assert self._titles() == all_public
+        self.logout()
+        assert self._titles() == all_public
 
     def test_national_private_readers_see_private_reports_from_all_regions(self):
         PmerReportFactory.create(title="Afar Private", region=self.afar, visibility=PmerReport.Visibility.PRIVATE)
         PmerReportFactory.create(title="National Private", region=None, visibility=PmerReport.Visibility.PRIVATE)
         all_titles = set(PmerReport.objects.values_list("title", flat=True))
-        for role in (User.Role.SUPER_ADMIN, User.Role.PMER_USER):
+        for role in (User.Role.SUPER_ADMIN, User.Role.HQ_USER, User.Role.PMER_USER):
             with self.subTest(role=role):
                 self.force_login(UserFactory.create(role=role))
                 assert self._titles() == all_titles
@@ -359,12 +354,12 @@ class TestPmerReportQueries(TestCase):
                 )
                 assert content["data"] is None
 
-    def test_private_report_detail_hidden_from_hq_user(self):
+    def test_hq_user_can_view_private_report_detail(self):
         self.force_login(UserFactory.create(role=User.Role.HQ_USER))
-        content = self.query_check(self.Query.PMER_REPORT, assert_errors=True, variables={"id": str(self.wash_report.pk)})
-        assert content["data"] is None
+        content = self.query_check(self.Query.PMER_REPORT, variables={"id": str(self.wash_report.pk)})
+        assert content["data"]["pmerReport"]["title"] == "WASH Monitoring Q1"
 
-    def test_private_report_detail_hidden_outside_pmer_roles(self):
+    def test_private_report_detail_hidden_from_anonymous(self):
         self.logout()
         content = self.query_check(self.Query.PMER_REPORT, assert_errors=True, variables={"id": str(self.wash_report.pk)})
         assert content["data"] is None

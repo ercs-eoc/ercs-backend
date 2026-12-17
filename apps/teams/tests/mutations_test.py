@@ -1,7 +1,7 @@
 import typing
 
 from apps.geo.factories import RegionFactory
-from apps.teams.factories import TeamFactory
+from apps.teams.factories import TeamFactory, TeamMemberFactory
 from apps.teams.models import Team, TeamMember
 from apps.users.factories import UserFactory
 from apps.users.models import User
@@ -203,6 +203,7 @@ class TestTeamMutations(TestCase):
                 "team": self.gID(team.pk),
                 "name": "Only Required",
                 "position": "Lead",
+                "email": "row1@example.com",
                 "sex": self.genum(TeamMember.Sex.MALE),
                 "region": self.gID(region.pk),
             },
@@ -223,7 +224,13 @@ class TestTeamMutations(TestCase):
         team = TeamFactory.create()
         members = [
             # region is required in the schema -> request must fail at validation
-            {"team": self.gID(team.pk), "name": "No Region", "position": "Lead", "sex": self.genum(TeamMember.Sex.MALE)},
+            {
+                "team": self.gID(team.pk),
+                "name": "No Region",
+                "position": "Lead",
+                "email": "row@example.com",
+                "sex": self.genum(TeamMember.Sex.MALE),
+            },
         ]
         content = self.query_check(
             self.Mutation.BULK_CREATE_TEAM_MEMBERS,
@@ -239,7 +246,13 @@ class TestTeamMutations(TestCase):
         region = RegionFactory.create()
         members = [
             # sex is required in the schema -> request must fail at validation
-            {"team": self.gID(team.pk), "name": "No Sex", "position": "Lead", "region": self.gID(region.pk)},
+            {
+                "team": self.gID(team.pk),
+                "name": "No Sex",
+                "position": "Lead",
+                "email": "row@example.com",
+                "region": self.gID(region.pk),
+            },
         ]
         content = self.query_check(
             self.Mutation.BULK_CREATE_TEAM_MEMBERS,
@@ -260,6 +273,7 @@ class TestTeamMutations(TestCase):
                     "team": self.gID(team.pk),
                     "name": "Created",
                     "position": "Lead",
+                    "email": "row2@example.com",
                     "sex": self.genum(TeamMember.Sex.FEMALE),
                     "region": self.gID(region.pk),
                 },
@@ -277,7 +291,13 @@ class TestTeamMutations(TestCase):
             self.Mutation.CREATE_TEAM_MEMBER,
             assert_errors=True,
             variables={
-                "data": {"team": self.gID(team.pk), "name": "No Sex", "position": "Lead", "region": self.gID(region.pk)},
+                "data": {
+                    "team": self.gID(team.pk),
+                    "name": "No Sex",
+                    "position": "Lead",
+                    "email": "row@example.com",
+                    "region": self.gID(region.pk),
+                },
             },
         )
         assert "errors" in content
@@ -285,12 +305,9 @@ class TestTeamMutations(TestCase):
 
     def test_update_team_member_without_sex_keeps_sex(self):
         self.force_login(self.staff)
-        member = TeamMember.objects.create(
-            team=TeamFactory.create(),
+        member = TeamMemberFactory.create(
             name="Before",
-            position="Lead",
             sex=TeamMember.Sex.FEMALE,
-            region=RegionFactory.create(),
         )
         content = self.query_check(
             self.Mutation.UPDATE_TEAM_MEMBER,
@@ -303,12 +320,9 @@ class TestTeamMutations(TestCase):
 
     def test_update_team_member_with_null_sex_fails(self):
         self.force_login(self.staff)
-        member = TeamMember.objects.create(
-            team=TeamFactory.create(),
+        member = TeamMemberFactory.create(
             name="Member",
-            position="Lead",
             sex=TeamMember.Sex.FEMALE,
-            region=RegionFactory.create(),
         )
         content = self.query_check(
             self.Mutation.UPDATE_TEAM_MEMBER,
@@ -328,6 +342,7 @@ class TestTeamMutations(TestCase):
                 "team": self.gID(team.pk),
                 "name": "Bad Region",
                 "position": "Lead",
+                "email": "row3@example.com",
                 "sex": self.genum(TeamMember.Sex.MALE),
                 "region": "00000000-0000-0000-0000-000000000000",
             },
@@ -361,6 +376,7 @@ class TestTeamMutations(TestCase):
                 "team": self.gID(team.pk),
                 "name": "Valid",
                 "position": "Lead",
+                "email": "row4@example.com",
                 "sex": self.genum(TeamMember.Sex.MALE),
                 "region": self.gID(region.pk),
             },
@@ -393,6 +409,7 @@ class TestTeamMutations(TestCase):
                 "team": "00000000-0000-0000-0000-000000000000",
                 "name": "Orphan",
                 "position": "Lead",
+                "email": "row5@example.com",
                 "sex": self.genum(TeamMember.Sex.MALE),
                 "region": self.gID(region.pk),
             },
@@ -415,6 +432,7 @@ class TestTeamMutations(TestCase):
                 "team": self.gID(team.pk),
                 "name": "Blocked",
                 "position": "Lead",
+                "email": "row6@example.com",
                 "sex": self.genum(TeamMember.Sex.MALE),
                 "region": self.gID(region.pk),
             },
@@ -487,12 +505,9 @@ class TestTeamMutations(TestCase):
     def test_staff_can_delete_team_member(self):
         self.force_login(self.staff)
         team = TeamFactory.create()
-        member = TeamMember.objects.create(
+        member = TeamMemberFactory.create(
             team=team,
             name="Gone",
-            position="Lead",
-            sex=TeamMember.Sex.MALE,
-            region=RegionFactory.create(),
         )
         content = self.query_check(
             self.Mutation.DELETE_TEAM_MEMBER,
@@ -505,12 +520,9 @@ class TestTeamMutations(TestCase):
     def test_viewer_cannot_delete_team_member(self):
         self.force_login(self.viewer)
         team = TeamFactory.create()
-        member = TeamMember.objects.create(
+        member = TeamMemberFactory.create(
             team=team,
             name="Stays",
-            position="Lead",
-            sex=TeamMember.Sex.MALE,
-            region=RegionFactory.create(),
         )
         content = self.query_check(
             self.Mutation.DELETE_TEAM_MEMBER,
@@ -522,12 +534,9 @@ class TestTeamMutations(TestCase):
     def test_deleting_team_cascades_to_members(self):
         self.force_login(self.staff)
         team = TeamFactory.create()
-        TeamMember.objects.create(
+        TeamMemberFactory.create(
             team=team,
             name="Member",
-            position="Lead",
-            sex=TeamMember.Sex.MALE,
-            region=RegionFactory.create(),
         )
         content = self.query_check(
             self.Mutation.DELETE_TEAM,
@@ -568,6 +577,7 @@ class TestTeamMemberRegionScope(TestCase):
             "team": self.gID(self.team.pk),
             "name": "M",
             "position": "Volunteer",
+            "email": "row7@example.com",
             "sex": self.genum(TeamMember.Sex.MALE),
             "region": self.gID(region.pk),
         }
@@ -582,13 +592,151 @@ class TestTeamMemberRegionScope(TestCase):
         assert not TeamMember.objects.filter(region=self.other_region).exists()
 
     def test_cannot_delete_other_region_member(self):
-        member = TeamMember.objects.create(
+        member = TeamMemberFactory.create(
             team=self.team,
             name="X",
-            position="P",
-            sex=TeamMember.Sex.MALE,
             region=self.other_region,
         )
         content = self.query_check(self.M.DELETE_TEAM_MEMBER, variables={"id": str(member.pk)})
         assert content["data"]["deleteTeamMember"]["ok"] is False
         assert TeamMember.objects.filter(pk=member.pk).exists()
+
+    def test_bulk_create_cannot_update_other_region_member(self):
+        member = TeamMemberFactory.create(
+            team=self.team,
+            name="Original",
+            email="x@example.com",
+            region=self.other_region,
+        )
+        row = {
+            "team": self.gID(self.team.pk),
+            "name": "Hijacked",
+            "position": "P",
+            "email": "X@example.com",
+            "sex": self.genum(TeamMember.Sex.MALE),
+            "region": self.gID(self.own_region.pk),
+        }
+        content = self.query_check(self.M.BULK_CREATE_TEAM_MEMBERS, variables={"data": {"members": [row]}})
+        resp = content["data"]["bulkCreateTeamMembers"]
+        assert resp["ok"] is False
+        assert resp["errors"][0]["messages"] == "You can only manage records in your own region."
+        member.refresh_from_db()
+        assert member.name == "Original"
+        assert member.region == self.other_region
+
+
+class TestTeamMemberDuplicateEmail(TestCase):
+    M = TestTeamMutations.Mutation
+
+    @typing.override
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.staff = UserFactory.create(is_staff=True, role=User.Role.SUPER_ADMIN)
+        cls.region = RegionFactory.create()
+        cls.team, cls.other_team = TeamFactory.create_batch(2)
+
+    @typing.override
+    def setUp(self):
+        super().setUp()
+        self.force_login(self.staff)
+        self.member = TeamMemberFactory.create(
+            team=self.team,
+            name="Existing",
+            email="existing@example.com",
+            phone_number="+251900000000",
+            sex=TeamMember.Sex.FEMALE,
+            region=self.region,
+            order=5,
+        )
+
+    def _row(self, **kwargs: typing.Any) -> dict[str, typing.Any]:
+        return {
+            "team": self.gID(self.team.pk),
+            "name": "Row",
+            "position": "Volunteer",
+            "email": "row@example.com",
+            "sex": self.genum(TeamMember.Sex.FEMALE),
+            "region": self.gID(self.region.pk),
+            **kwargs,
+        }
+
+    def _bulk_create(self, *rows: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        content = self.query_check(self.M.BULK_CREATE_TEAM_MEMBERS, variables={"data": {"members": list(rows)}})
+        return content["data"]["bulkCreateTeamMembers"]
+
+    def test_bulk_create_updates_existing_and_creates_new(self):
+        resp = self._bulk_create(
+            self._row(name="Updated", email="Existing@Example.com"),
+            self._row(name="New", email="new@example.com"),
+        )
+        assert resp["ok"] is True, resp
+        assert TeamMember.objects.count() == 2
+        assert resp["result"][0]["id"] == self.gID(self.member.pk)
+        self.member.refresh_from_db()
+        assert self.member.name == "Updated"
+        assert self.member.position == "Volunteer"
+        # Fields left out of the row keep their value
+        assert self.member.phone_number == "+251900000000"
+        assert self.member.order == 5
+
+    def test_bulk_create_same_email_twice_keeps_last_row(self):
+        resp = self._bulk_create(
+            self._row(name="First", email="twice@example.com"),
+            self._row(name="Last", email="twice@example.com"),
+        )
+        assert resp["ok"] is True, resp
+        assert TeamMember.objects.get(email="twice@example.com").name == "Last"
+
+    def test_bulk_create_same_email_in_other_team_moves_member(self):
+        resp = self._bulk_create(self._row(team=self.gID(self.other_team.pk), email=self.member.email))
+        assert resp["ok"] is True, resp
+        self.member.refresh_from_db()
+        assert self.member.team == self.other_team
+        assert TeamMember.objects.count() == 1
+
+    def test_email_is_required(self):
+        row = self._row()
+        del row["email"]
+        for mutation, data in (
+            (self.M.CREATE_TEAM_MEMBER, row),
+            (self.M.BULK_CREATE_TEAM_MEMBERS, {"members": [row]}),
+        ):
+            content = self.query_check(mutation, assert_errors=True, variables={"data": data})
+            assert "errors" in content
+
+        resp = self._bulk_create(self._row(email=""))
+        assert resp["ok"] is False
+        assert resp["errors"][0]["field"] == "email"
+        for email in ("", None):
+            content = self.query_check(
+                self.M.UPDATE_TEAM_MEMBER,
+                variables={"id": str(self.member.pk), "data": {"email": email}},
+            )
+            assert content["data"]["updateTeamMember"]["ok"] is False
+        assert TeamMember.objects.count() == 1
+
+    def test_create_with_duplicate_email_fails(self):
+        content = self.query_check(
+            self.M.CREATE_TEAM_MEMBER,
+            variables={"data": self._row(team=self.gID(self.other_team.pk), email="EXISTING@example.com")},
+        )
+        resp = content["data"]["createTeamMember"]
+        assert resp["ok"] is False
+        assert resp["errors"][0]["field"] == "email"
+        assert TeamMember.objects.count() == 1
+
+    def test_update_email(self):
+        other = TeamMemberFactory.create(
+            team=self.team,
+            name="Other",
+            region=self.region,
+        )
+        for pk, email, ok in (
+            (other.pk, self.member.email, False),
+            (other.pk, "other@example.com", True),
+            # Re-sending a member's own email is not a duplicate
+            (self.member.pk, self.member.email, True),
+        ):
+            content = self.query_check(self.M.UPDATE_TEAM_MEMBER, variables={"id": str(pk), "data": {"email": email}})
+            assert content["data"]["updateTeamMember"]["ok"] is ok, content
