@@ -1,7 +1,7 @@
 import typing
 
 from apps.geo.factories import RegionFactory
-from apps.teams.factories import TeamFactory
+from apps.teams.factories import TeamFactory, TeamMemberFactory
 from apps.teams.models import TeamMember
 from apps.users.factories import UserFactory
 from apps.users.models import User
@@ -42,14 +42,14 @@ class TestTeamQueries(TestCase):
         cls.team1 = TeamFactory.create(name="Alpha BDRT")
         cls.team2 = TeamFactory.create(name="Beta CBHFA")
         region = RegionFactory.create()
-        cls.male_member = TeamMember.objects.create(
+        cls.male_member = TeamMemberFactory.create(
             team=cls.team1,
             name="Abebe",
             position="Volunteer",
             region=region,
             sex=TeamMember.Sex.MALE,
         )
-        cls.female_member = TeamMember.objects.create(
+        cls.female_member = TeamMemberFactory.create(
             team=cls.team1,
             name="Hana",
             position="Volunteer",

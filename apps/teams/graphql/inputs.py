@@ -20,14 +20,14 @@ class TeamMemberCreateInput:
     team: strawberry.ID
     name: str
     position: str
-    email: str | None = strawberry.UNSET
+    email: str
     phone_number: str | None = strawberry.UNSET
     sex: TeamMemberSex
     region: strawberry.ID
     woreda: strawberry.ID | None = strawberry.UNSET
     training: str | None = strawberry.UNSET
     field_of_study: str | None = strawberry.UNSET
-    order: int = 0
+    order: int | None = strawberry.UNSET
 
 
 @strawberry.input

@@ -83,9 +83,9 @@ class UserRole(models.IntegerChoices):
         """Roles that may see private PMER reports.
 
         Regional roles are further limited to their own region (see
-        ``region_scope_condition``). HQ User sees public PMER reports only.
+        ``region_scope_condition``).
         """
-        return (cls.SUPER_ADMIN, cls.PMER_USER, cls.REGIONAL_ADMIN, cls.REGIONAL_USER)
+        return (cls.SUPER_ADMIN, cls.HQ_USER, cls.PMER_USER, cls.REGIONAL_ADMIN, cls.REGIONAL_USER)
 
 
 class User(AbstractBaseUser, PermissionsMixin):

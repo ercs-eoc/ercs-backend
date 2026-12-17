@@ -1,6 +1,7 @@
 import typing
 
 from django.db import models
+from django.db.models.functions import Lower
 from django_choices_field import IntegerChoicesField
 from django_stubs_ext.db.models.manager import RelatedManager
 
@@ -46,7 +47,7 @@ class TeamMember(BaseModel):
     )
     name = models.CharField[str, str](max_length=255)
     position = models.CharField[str, str](max_length=255)
-    email = models.EmailField[str | None, str | None](null=True, blank=True)
+    email = models.EmailField[str, str]()
     phone_number = models.CharField[str | None, str | None](max_length=50, null=True, blank=True)
     sex: int = IntegerChoicesField(choices_enum=TeamMemberSex)  # type: ignore[reportAssignmentType]
     region = models.ForeignKey(
@@ -71,6 +72,13 @@ class TeamMember(BaseModel):
         verbose_name = "Team Member"
         verbose_name_plural = "Team Members"
         ordering = ["order", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                Lower("email"),
+                name="teammember_email_ci_unique",
+                violation_error_message="A team member with this email already exists.",
+            ),
+        ]
 
     @typing.override
     def __str__(self) -> str:
