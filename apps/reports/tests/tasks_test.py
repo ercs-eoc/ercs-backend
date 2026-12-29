@@ -8,8 +8,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 
 from apps.reports.ai_features.extraction import PdfExtractionStats
 from apps.reports.extraction import trigger_document_extraction
-from apps.reports.factories import FileReportFactory, ReportFactory
-from apps.reports.models import DocumentExtractionRun, DocumentExtractionStatus, Report
+from apps.reports.factories import DocumentExtractionFactory, FileReportFactory, ReportFactory
+from apps.reports.models import DocumentExtraction, DocumentExtractionRun, DocumentExtractionStatus, Report
 from apps.reports.tasks.task import handle_documents
 from main.tests import TestCase
 
@@ -64,6 +64,23 @@ class TestHandleDocumentsRun(TestCase):
             args=(self.file_report.pk, self.file_report.content_type, str(run.pk)),
             task_id=run.celery_task_id,
         )
+
+    def test_trigger_skips_unsupported_file_types(self):
+        for name in ("data.csv", "photo.jpg", "photo.jpeg", "photo.png", "PHOTO.PNG"):
+            with self.subTest(name=name):
+                report = FileReportFactory.create(file=SimpleUploadedFile(name, b"content"))
+                # Left over from a previously uploaded, supported file.
+                DocumentExtractionFactory.create(report=report)
+
+                with patch("apps.reports.extraction.handle_documents.apply_async") as mock_apply_async:
+                    async_to_sync(trigger_document_extraction)(
+                        report,
+                        trigger=DocumentExtractionRun.Trigger.FILE_REPLACED,
+                    )
+
+                mock_apply_async.assert_not_called()
+                assert not DocumentExtractionRun.objects.filter(report=report).exists()
+                assert not DocumentExtraction.objects.filter(report=report).exists()
 
     def test_iframe_success_records_timings(self):
         report = ReportFactory.create()
