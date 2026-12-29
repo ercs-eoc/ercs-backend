@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.1](https://github.com/ercs-eoc/ercs-backend/compare/v0.1.0..v0.1.1) - 2026-12-29
+### Changes:
+
+#### 🚀  Features
+
+- *(reports)* Skip summary generation for csv and image files - ([d5849fe](https://github.com/ercs-eoc/ercs-backend/commit/d5849feebd2aa9fc39af07dd3ea3dd3f7c25f00d))
+
+#### ⚙️ Miscellaneous Tasks
+
+- *(helm)* Add release marker - ([7e1ae2a](https://github.com/ercs-eoc/ercs-backend/commit/7e1ae2ae5c2eb470658770873b1debc558db0269))
+
+### 🍻 Pull Requests (2)
+- (#65) [Chore(release): prepare for v0.1.0](https://github.com/ercs-eoc/ercs-backend/pull/65)
+- (#66) [Feat(reports): skip summary generation for csv and image files](https://github.com/ercs-eoc/ercs-backend/pull/66)
+
+
 ## [0.1.0] - 2026-12-17
 ### Changes:
 
